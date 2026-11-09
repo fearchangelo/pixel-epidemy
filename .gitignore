@@ -3,3 +3,5 @@
 bin/
 out/
 build/
+node_modules/
+dist/
