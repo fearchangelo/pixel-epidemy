@@ -99,6 +99,28 @@ export class Board {
   }
 
   /**
+   * The tile at (x, y) and every tile connected to it (up, down, left, right) that
+   * shares its color: exactly the tiles a play there would repaint. Empty if off-board.
+   */
+  groupOf(x: number, y: number): Array<[number, number]> {
+    if (!this.inBounds(x, y)) return [];
+    const color = this.colorAt(x, y);
+    const seen = new Uint8Array(this.tiles.length);
+    const group: Array<[number, number]> = [];
+    const stack: Array<[number, number]> = [[x, y]];
+    while (stack.length > 0) {
+      const [cx, cy] = stack.pop()!;
+      if (!this.inBounds(cx, cy)) continue;
+      const index = cy * this.width + cx;
+      if (seen[index] || this.tiles[index].color !== color) continue;
+      seen[index] = 1;
+      group.push([cx, cy]);
+      stack.push([cx, cy - 1], [cx, cy + 1], [cx - 1, cy], [cx + 1, cy]);
+    }
+    return group;
+  }
+
+  /**
    * Repaints the tile at (x, y) and every tile connected to it (up, down, left, right)
    * that shares its color. Returns how many tiles changed; 0 means the play did nothing.
    */
@@ -121,6 +143,27 @@ export class Board {
       stack.push([cx, cy - 1], [cx, cy + 1], [cx - 1, cy], [cx + 1, cy]);
     }
     return changed;
+  }
+
+  /**
+   * Sets every tile to the colors in `rows` (same shape as `toRows()`), fading tiles that
+   * change from their current color. Used by undo.
+   */
+  restore(rows: readonly string[]): void {
+    if (rows.length !== this.height || rows.some((row) => row.length !== this.width)) {
+      throw new Error('Snapshot does not match the board size');
+    }
+    rows.forEach((row, y) => {
+      for (let x = 0; x < this.width; x++) {
+        const color = row[x];
+        if (!isColor(color)) throw new Error(`Unknown color "${color}"`);
+        const tile = this.tile(x, y);
+        if (tile.color === color) continue;
+        tile.previous = tile.color;
+        tile.color = color;
+        tile.msSinceChange = 0;
+      }
+    });
   }
 
   isSolved(): boolean {

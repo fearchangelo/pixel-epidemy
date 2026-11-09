@@ -30,19 +30,24 @@ describe('stage data', () => {
 });
 
 describe('GameSession', () => {
-  it('starts puzzle mode on stage 1 with its play limit, 90 seconds and red selected', () => {
+  it('starts puzzle mode on stage 1 with its play limit, no clock, no par and red selected', () => {
     const session = new GameSession('puzzle');
     expect(session.stageName).toBe('Stage 1');
     expect(session.playsLeft).toBe(1);
-    expect(session.timeLeftMs).toBe(TIME_LIMIT_MS);
+    expect(session.timed).toBe(false);
+    expect(session.par).toBeNull();
     expect(session.selectedColor).toBe('R');
     expect(session.state).toBe('running');
   });
 
-  it('starts quick play on a random stage with 22 plays', () => {
+  it('starts quick play on a timed random stage with 22 plays and a par within budget', () => {
     const session = new GameSession('quick', seededRng(3));
     expect(session.stageName).toBe('Random Stage');
     expect(session.playsLeft).toBe(RANDOM_STAGE_PLAYS);
+    expect(session.timed).toBe(true);
+    expect(session.timeLeftMs).toBe(TIME_LIMIT_MS);
+    expect(session.par).toBeGreaterThan(0);
+    expect(session.par).toBeLessThanOrEqual(RANDOM_STAGE_PLAYS);
   });
 
   it('does not use up a play when the tap changes nothing', () => {
@@ -57,6 +62,8 @@ describe('GameSession', () => {
     winStageOne(session);
     expect(session.state).toBe('won');
     expect(session.playsLeft).toBe(0); // winning on the last play is a win, not a loss
+    expect(session.playsUsed).toBe(1);
+    expect(session.stageName).toBe('Stage 1'); // still shows the stage just beaten
 
     expect(session.continue()).toBe(false); // too early
     session.tick(RESULT_DELAY_MS + 1);
@@ -77,13 +84,53 @@ describe('GameSession', () => {
     expect(session.board.toRows()).toEqual(STAGES[0].rows);
   });
 
-  it('loses when the timer runs out', () => {
-    const session = new GameSession('puzzle');
+  it('loses a random stage when the timer runs out', () => {
+    const session = new GameSession('quick', seededRng(2));
     session.tick(TIME_LIMIT_MS - 1);
     expect(session.state).toBe('running');
     session.tick(1);
     expect(session.state).toBe('lost');
     expect(session.timeLeftMs).toBe(0);
+  });
+
+  it('never times out a hand-made puzzle stage', () => {
+    const session = new GameSession('puzzle');
+    session.tick(TIME_LIMIT_MS * 3);
+    expect(session.state).toBe('running');
+    expect(session.timeLeftMs).toBe(TIME_LIMIT_MS);
+  });
+
+  it('undoes exactly one play, restoring board and counters, and keeps playing', () => {
+    const session = new GameSession('puzzle', Math.random, 2); // stage 2 has 2 plays
+    expect(session.canUndo).toBe(false);
+    expect(session.undo()).toBe(false);
+    const before = session.board.toRows();
+    expect(session.board.colorAt(0, 0)).toBe('G');
+    session.selectColor('K');
+    session.play(0, 0);
+    session.selectColor('W');
+    session.play(0, 0);
+    expect(session.playsLeft).toBe(0);
+    expect(session.state).toBe('lost');
+    expect(session.canUndo).toBe(false); // game over: no undo
+
+    const fresh = new GameSession('puzzle', Math.random, 2);
+    fresh.selectColor('K');
+    fresh.play(0, 0);
+    expect(fresh.canUndo).toBe(true);
+    expect(fresh.undo()).toBe(true);
+    expect(fresh.board.toRows()).toEqual(before);
+    expect(fresh.playsLeft).toBe(2);
+    expect(fresh.playsUsed).toBe(0);
+    expect(fresh.canUndo).toBe(false); // one step only
+    expect(fresh.board.tileAt(0, 0).previous).toBe('K'); // fades back rather than snapping
+  });
+
+  it('does not store an undo for a wasted tap', () => {
+    const session = new GameSession('puzzle');
+    session.selectColor('R');
+    session.play(3, 3); // already red
+    expect(session.canUndo).toBe(false);
   });
 
   it('ignores plays and color changes once the game is over', () => {
@@ -115,11 +162,28 @@ describe('GameSession', () => {
     session.selectColor('W');
     expect(session.play(0, 0)).toBe(true);
     expect(session.state).toBe('won');
-    expect(session.stageNumber).toBe(RANDOM_STAGE_NUMBER);
+    expect(session.stageNumber).toBe(STAGES.length);
     session.tick(RESULT_DELAY_MS + 1);
     session.continue();
+    expect(session.stageNumber).toBe(RANDOM_STAGE_NUMBER);
     expect(session.stageName).toBe('Random Stage');
+    expect(session.isRandomStage).toBe(true);
     expect(session.playsLeft).toBe(RANDOM_STAGE_PLAYS);
+  });
+
+  it('can start puzzle mode at a saved stage, clamped to the valid range', () => {
+    expect(new GameSession('puzzle', Math.random, 7).stageName).toBe('Stage 7');
+    expect(new GameSession('puzzle', Math.random, 0).stageName).toBe('Stage 1');
+    expect(new GameSession('puzzle', seededRng(1), 99).stageName).toBe('Random Stage');
+  });
+
+  it('counts plays used and resets the count on restart', () => {
+    const session = new GameSession('quick', seededRng(5));
+    session.selectColor(session.board.colorAt(0, 0) === 'R' ? 'B' : 'R');
+    session.play(0, 0);
+    expect(session.playsUsed).toBe(1);
+    session.startStage();
+    expect(session.playsUsed).toBe(0);
   });
 });
 

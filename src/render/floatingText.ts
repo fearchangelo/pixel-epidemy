@@ -1,4 +1,4 @@
-import { drawText, measureText } from './draw';
+import { drawText, measureText, type TextStyle } from './draw';
 import { FONT_BIG, FONT_SMALL, VIEW_H, VIEW_W } from './layout';
 
 type Ctx = CanvasRenderingContext2D;
@@ -7,8 +7,7 @@ interface FloatingTextOptions {
   startX: number;
   y: number;
   size: number;
-  shadowBlur: number;
-  shadowOffset: number;
+  style: TextStyle;
 }
 
 /** Text that slides in from the left, slowing slightly, and stops in the center. */
@@ -25,14 +24,8 @@ export class FloatingText {
   }
 
   static stageName(text: string): FloatingText {
-    return new FloatingText(text, {
-      startX: -VIEW_W / 1.6,
-      // The original used y = height / 26.66 (30); 50 keeps it inside the frame drawn here.
-      y: 50,
-      size: FONT_SMALL,
-      shadowBlur: 5,
-      shadowOffset: 1,
-    });
+    // The original used y = height / 26.66 (30); 50 keeps it inside the frame drawn here.
+    return new FloatingText(text, { startX: -VIEW_W / 1.6, y: 50, size: FONT_SMALL, style: {} });
   }
 
   static result(text: string): FloatingText {
@@ -40,8 +33,7 @@ export class FloatingText {
       startX: -VIEW_W / 1.2,
       y: VIEW_H / 4,
       size: FONT_BIG,
-      shadowBlur: 20,
-      shadowOffset: 5,
+      style: { shadow: 4, stretch: 1.15 },
     });
   }
 
@@ -50,8 +42,7 @@ export class FloatingText {
       startX: -VIEW_W / 1.2,
       y: Math.floor(VIEW_H / 2.66),
       size: FONT_SMALL,
-      shadowBlur: 15,
-      shadowOffset: 2.5,
+      style: { shadow: 3 },
     });
   }
 
@@ -59,7 +50,7 @@ export class FloatingText {
     const t = msElapsed / 1000;
     this.speed += this.accel * t;
     this.x += this.speed * t;
-    const centered = VIEW_W / 2 - measureText(ctx, this.text, this.options.size) / 2;
+    const centered = VIEW_W / 2 - measureText(ctx, this.text, this.options.size, this.options.style.stretch) / 2;
     if (this.x >= centered) {
       this.x = centered;
       this.speed = 0;
@@ -68,7 +59,7 @@ export class FloatingText {
   }
 
   draw(ctx: Ctx): void {
-    const { y, size, shadowBlur, shadowOffset } = this.options;
-    drawText(ctx, this.text, this.x, y, size, shadowBlur, shadowOffset);
+    const { y, size, style } = this.options;
+    drawText(ctx, this.text, this.x, y, size, style);
   }
 }

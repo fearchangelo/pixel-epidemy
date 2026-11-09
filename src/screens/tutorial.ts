@@ -11,7 +11,7 @@ import {
   drawText,
   drawTile,
   drawWell,
-  TEXT_YELLOW,
+  TEXT_GOLD,
 } from '../render/draw';
 import { VIEW_W } from '../render/layout';
 import type { Navigator, Screen } from './screen';
@@ -29,7 +29,7 @@ function drawMiniBoard(ctx: Ctx, rows: string[], x: number, y: number): void {
 
 function drawArrow(ctx: Ctx, x: number, y: number): void {
   ctx.save();
-  ctx.fillStyle = TEXT_YELLOW;
+  ctx.fillStyle = TEXT_GOLD;
   ctx.beginPath();
   ctx.moveTo(x, y - 8);
   ctx.lineTo(x + 16, y - 8);
@@ -107,7 +107,7 @@ export class TutorialScreen implements Screen {
     const page = PAGES[this.page];
     drawBackground(ctx);
     drawPanel(ctx, { x: 20, y: 20, w: 440, h: 760 }, 18);
-    drawCenteredText(ctx, 'How to play', 80, 28, 6, 2);
+    drawCenteredText(ctx, 'How to play', 80, 28, { shadow: 3, stretch: 1.15 });
     drawCenteredText(ctx, `${this.page + 1} / ${PAGES.length}  ${page.title}`, 125, 18);
     const textEnd = drawParagraph(ctx, page.text, 185, 370, 18);
     page.illustrate(ctx, Math.max(textEnd + 30, 330));
@@ -117,6 +117,10 @@ export class TutorialScreen implements Screen {
 
   pointer(): void {
     this.advance();
+  }
+
+  hover(): boolean {
+    return true;
   }
 
   key(key: string): void {

@@ -46,6 +46,17 @@ describe('Board.paint', () => {
   });
 });
 
+describe('Board.groupOf', () => {
+  it('returns the tiles a play would repaint, without changing the board', () => {
+    const board = Board.fromRows(['RRB', 'BRB', 'BBR']);
+    const group = board.groupOf(1, 1).sort();
+    expect(group).toEqual([[0, 0], [1, 0], [1, 1]].sort());
+    expect(board.toRows()).toEqual(['RRB', 'BRB', 'BBR']);
+    expect(board.groupOf(2, 2)).toEqual([[2, 2]]);
+    expect(board.groupOf(9, 9)).toEqual([]);
+  });
+});
+
 describe('Board.isSolved', () => {
   it('is true only when every tile is the same color', () => {
     expect(Board.fromRows(['WW', 'WW']).isSolved()).toBe(true);
@@ -88,5 +99,17 @@ describe('Board.random', () => {
       }
     }
     expect(total / 50).toBeGreaterThan(40);
+  });
+});
+
+describe('Board.restore', () => {
+  it('sets colors from rows, fading only the tiles that changed', () => {
+    const board = Board.fromRows(['RB', 'GG']);
+    board.restore(['RW', 'GG']);
+    expect(board.toRows()).toEqual(['RW', 'GG']);
+    expect(fadeProgress(board.tileAt(1, 0))).toBe(0);
+    expect(board.tileAt(1, 0).previous).toBe('B');
+    expect(fadeProgress(board.tileAt(0, 0))).toBe(1);
+    expect(() => board.restore(['R'])).toThrow();
   });
 });

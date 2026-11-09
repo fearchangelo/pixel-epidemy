@@ -74,6 +74,10 @@ export class SplashScreen implements Screen {
     this.nav.showMenu();
   }
 
+  hover(): boolean {
+    return true;
+  }
+
   key(): void {
     this.nav.showMenu();
   }

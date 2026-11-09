@@ -5,13 +5,27 @@ import { VIEW_H, VIEW_W, type Rect } from './layout';
 
 type Ctx = CanvasRenderingContext2D;
 
-/** The original drew all game text in this yellow with a black shadow. */
-export const TEXT_YELLOW = 'rgb(255, 242, 0)';
+/**
+ * Palette. The original used pure RGB primaries and a saturated yellow with heavy
+ * black glows; these are the same hues, tempered so the board doesn't vibrate and
+ * text reads without halos.
+ */
+export const TEXT_GOLD = '#f2d060';
+export const TEXT_MUTED = '#9aa3c0';
+export const TEXT_BODY = '#e6e9f2';
+
+const TILE_BASE: Record<Color, string> = {
+  R: '#dd4b47',
+  Y: '#f0c54a',
+  G: '#4fb86a',
+  B: '#4b7fe0',
+  K: '#3b3f4f',
+  W: '#ebedf2',
+};
+
 /** The original used the Molot font; Russo One is a close free match, with system fallbacks. */
 const TITLE_FONT = '"Russo One", "Molot", Impact, "Arial Black", sans-serif';
 const BODY_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-/** The original stretched text horizontally by 1.5x. */
-const TEXT_SCALE_X = 1.5;
 
 /** Canvas shadows ignore the transform, so they are scaled by hand. Set once per frame. */
 let pixelScale = 1;
@@ -19,68 +33,64 @@ export function setPixelScale(scale: number): void {
   pixelScale = scale;
 }
 
+/** When on, every tile carries a shape unique to its color (for color-vision deficiency). */
+let symbolsEnabled = false;
+export function setSymbolsEnabled(on: boolean): void {
+  symbolsEnabled = on;
+}
+
 // ---------- Text ----------
 
-export function measureText(ctx: Ctx, text: string, size: number): number {
+export interface TextStyle {
+  color?: string;
+  /** Drop shadow offset in view pixels; 0 for none. */
+  shadow?: number;
+  /** Horizontal stretch. The original stretched everything 1.5x; titles here use a little. */
+  stretch?: number;
+}
+
+const DEFAULT_STYLE: Required<TextStyle> = { color: TEXT_GOLD, shadow: 2, stretch: 1.05 };
+
+export function measureText(ctx: Ctx, text: string, size: number, stretch = DEFAULT_STYLE.stretch): number {
   ctx.save();
   ctx.font = `${size}px ${TITLE_FONT}`;
-  const width = ctx.measureText(text).width * TEXT_SCALE_X;
+  const width = ctx.measureText(text).width * stretch;
   ctx.restore();
   return width;
 }
 
-/** Game-style text: Molot-like font, stretched, yellow, with a drop shadow. y is the baseline. */
-export function drawText(
-  ctx: Ctx,
-  text: string,
-  x: number,
-  y: number,
-  size: number,
-  shadowBlur = 5,
-  shadowOffset = 1,
-  color = TEXT_YELLOW,
-): void {
+/** Display text in the game's title font. y is the baseline. */
+export function drawText(ctx: Ctx, text: string, x: number, y: number, size: number, style: TextStyle = {}): void {
+  const { color, shadow, stretch } = { ...DEFAULT_STYLE, ...style };
   ctx.save();
   ctx.font = `${size}px ${TITLE_FONT}`;
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = color;
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-  ctx.shadowBlur = shadowBlur * pixelScale;
-  ctx.shadowOffsetX = shadowOffset * pixelScale;
-  ctx.shadowOffsetY = shadowOffset * pixelScale;
+  if (shadow > 0) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
+    ctx.shadowBlur = shadow * pixelScale;
+    ctx.shadowOffsetX = shadow * pixelScale;
+    ctx.shadowOffsetY = shadow * pixelScale;
+  }
   ctx.translate(x, y);
-  ctx.scale(TEXT_SCALE_X, 1);
+  ctx.scale(stretch, 1);
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
 
-export function drawCenteredText(
-  ctx: Ctx,
-  text: string,
-  y: number,
-  size: number,
-  shadowBlur = 5,
-  shadowOffset = 1,
-  color = TEXT_YELLOW,
-): void {
-  drawText(ctx, text, VIEW_W / 2 - measureText(ctx, text, size) / 2, y, size, shadowBlur, shadowOffset, color);
+export function drawCenteredText(ctx: Ctx, text: string, y: number, size: number, style: TextStyle = {}): void {
+  const stretch = style.stretch ?? DEFAULT_STYLE.stretch;
+  drawText(ctx, text, VIEW_W / 2 - measureText(ctx, text, size, stretch) / 2, y, size, style);
 }
 
 /** Plain readable text, word-wrapped and centered. Returns the y after the last line. */
-export function drawParagraph(
-  ctx: Ctx,
-  text: string,
-  y: number,
-  maxWidth: number,
-  size = 18,
-  color = '#e8ecf6',
-): number {
+export function drawParagraph(ctx: Ctx, text: string, y: number, maxWidth: number, size = 18, color = TEXT_BODY): number {
   ctx.save();
-  ctx.font = `600 ${size}px ${BODY_FONT}`;
+  ctx.font = `500 ${size}px ${BODY_FONT}`;
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  const lineHeight = Math.round(size * 1.4);
+  const lineHeight = Math.round(size * 1.45);
   let line = '';
   for (const word of text.split(' ')) {
     const attempt = line ? `${line} ${word}` : word;
@@ -102,58 +112,78 @@ export function drawParagraph(
 
 // ---------- Tiles ----------
 
-const TILE_BASE: Record<Color, string> = {
-  R: '#e3262d',
-  Y: '#ffd60a',
-  G: '#2ecc40',
-  B: '#2563eb',
-  K: '#2b2b33',
-  W: '#f2f2f2',
-};
+/** Gap between tiles, so same-color groups read as one shape with a faint grid. */
+const TILE_GAP = 1.5;
 
-function mix(hex: string, toward: number, amount: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const channel = (shift: number) => {
-    const c = (n >> shift) & 0xff;
-    return Math.round(c + (toward - c) * amount);
-  };
-  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
-}
-
-const TILE_SHADES = Object.fromEntries(
-  COLORS.map((c) => [
-    c,
-    { base: TILE_BASE[c], light: mix(TILE_BASE[c], 255, 0.5), dark: mix(TILE_BASE[c], 0, 0.4) },
-  ]),
-) as Record<Color, { base: string; light: string; dark: string }>;
-
-/** A beveled pixel tile, like the original pix_*.png images. */
+/** A flat, slightly lit tile. Groups of the same color read as regions, which is what the game is about. */
 export function drawTile(ctx: Ctx, x: number, y: number, size: number, color: Color, alpha = 1): void {
   if (alpha <= 0) return;
-  const shades = TILE_SHADES[color];
-  const bevel = Math.max(2, Math.round(size * 0.1));
+  const inset = size >= 24 ? TILE_GAP : 0.5;
+  const radius = Math.max(2, size * 0.11);
+  const left = x + inset;
+  const top = y + inset;
+  const side = size - inset * 2;
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = shades.dark;
-  ctx.fillRect(x, y, size, size);
-  ctx.fillStyle = shades.light;
   ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + size, y);
-  ctx.lineTo(x + size - bevel, y + bevel);
-  ctx.lineTo(x + bevel, y + size - bevel);
-  ctx.lineTo(x, y + size);
-  ctx.closePath();
+  ctx.roundRect(left, top, side, side, radius);
+  ctx.fillStyle = TILE_BASE[color];
   ctx.fill();
-  ctx.fillStyle = shades.base;
-  ctx.fillRect(x + bevel, y + bevel, size - 2 * bevel, size - 2 * bevel);
-  const gloss = ctx.createLinearGradient(0, y + bevel, 0, y + size - bevel);
-  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
-  gloss.addColorStop(0.5, 'rgba(255, 255, 255, 0.04)');
-  gloss.addColorStop(1, 'rgba(0, 0, 0, 0.1)');
-  ctx.fillStyle = gloss;
-  ctx.fillRect(x + bevel, y + bevel, size - 2 * bevel, size - 2 * bevel);
+  const light = ctx.createLinearGradient(0, top, 0, top + side);
+  light.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+  light.addColorStop(0.45, 'rgba(255, 255, 255, 0.02)');
+  light.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
+  ctx.fillStyle = light;
+  ctx.fill();
+  if (symbolsEnabled) drawSymbol(ctx, color, x + size / 2, y + size / 2, side * 0.46);
   ctx.restore();
+}
+
+/** One shape per color: diamond, triangle, circle, square, cross, ring. Dark ink on light tiles. */
+function drawSymbol(ctx: Ctx, color: Color, cx: number, cy: number, span: number): void {
+  const r = span / 2;
+  const dark = color === 'Y' || color === 'W';
+  ctx.fillStyle = dark ? 'rgba(0, 0, 0, 0.5)' : 'rgba(255, 255, 255, 0.82)';
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = Math.max(2, span * 0.2);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  switch (color) {
+    case 'R':
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'Y':
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy + r * 0.8);
+      ctx.lineTo(cx - r, cy + r * 0.8);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'G':
+      ctx.arc(cx, cy, r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'B':
+      ctx.rect(cx - r * 0.75, cy - r * 0.75, r * 1.5, r * 1.5);
+      ctx.fill();
+      break;
+    case 'K':
+      ctx.moveTo(cx - r * 0.7, cy - r * 0.7);
+      ctx.lineTo(cx + r * 0.7, cy + r * 0.7);
+      ctx.moveTo(cx + r * 0.7, cy - r * 0.7);
+      ctx.lineTo(cx - r * 0.7, cy + r * 0.7);
+      ctx.stroke();
+      break;
+    case 'W':
+      ctx.arc(cx, cy, r * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+  }
 }
 
 /** Draws a board's tiles, cross-fading repainted tiles from their previous color. */
@@ -167,53 +197,79 @@ export function drawBoardTiles(ctx: Ctx, board: Board, originX: number, originY:
   });
 }
 
-// ---------- Chrome ----------
-
-let backgroundPattern: CanvasPattern | null = null;
-
-function getBackgroundPattern(ctx: Ctx): CanvasPattern | null {
-  if (backgroundPattern) return backgroundPattern;
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 40;
-  const t = tile.getContext('2d');
-  if (!t) return null;
-  t.fillStyle = 'rgba(255, 255, 255, 0.025)';
-  t.fillRect(0, 0, 20, 20);
-  t.fillRect(20, 20, 20, 20);
-  backgroundPattern = ctx.createPattern(tile, 'repeat');
-  return backgroundPattern;
+/**
+ * Outlines a group of tiles along its outer edge and optionally tints it.
+ * Used for the hover preview and for showing which group a wasted tap hit.
+ */
+export function drawGroupOutline(
+  ctx: Ctx,
+  group: ReadonlyArray<readonly [number, number]>,
+  originX: number,
+  originY: number,
+  size: number,
+  stroke: string,
+  fill?: string,
+): void {
+  if (group.length === 0) return;
+  const inGroup = new Set(group.map(([x, y]) => `${x},${y}`));
+  ctx.save();
+  if (fill) {
+    ctx.fillStyle = fill;
+    for (const [x, y] of group) ctx.fillRect(originX + x * size, originY + y * size, size, size);
+  }
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'square';
+  ctx.beginPath();
+  for (const [x, y] of group) {
+    const left = originX + x * size;
+    const top = originY + y * size;
+    if (!inGroup.has(`${x},${y - 1}`)) line(ctx, left, top, left + size, top);
+    if (!inGroup.has(`${x},${y + 1}`)) line(ctx, left, top + size, left + size, top + size);
+    if (!inGroup.has(`${x - 1},${y}`)) line(ctx, left, top, left, top + size);
+    if (!inGroup.has(`${x + 1},${y}`)) line(ctx, left + size, top, left + size, top + size);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
+
+function line(ctx: Ctx, x1: number, y1: number, x2: number, y2: number): void {
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+}
+
+// ---------- Chrome ----------
 
 export function drawBackground(ctx: Ctx): void {
   const gradient = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  gradient.addColorStop(0, '#22284a');
-  gradient.addColorStop(1, '#0b0d1c');
+  gradient.addColorStop(0, '#1c2140');
+  gradient.addColorStop(1, '#0b0e1c');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  const pattern = getBackgroundPattern(ctx);
-  if (pattern) {
-    ctx.fillStyle = pattern;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  }
+  // Soft vignette: draws the eye to the middle without adding texture.
+  const vignette = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.25, VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.75);
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 }
 
-/** A dark panel with a steel rim, used for the board frame, the color panel and buttons. */
+/** A dark panel with a quiet rim, used for the board frame, the color panel and buttons. */
 export function drawPanel(ctx: Ctx, rect: Rect, radius = 16): void {
   ctx.save();
   const rim = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.h);
-  rim.addColorStop(0, '#b8c0d4');
-  rim.addColorStop(0.5, '#5b6378');
-  rim.addColorStop(1, '#30364a');
+  rim.addColorStop(0, '#6d7694');
+  rim.addColorStop(1, '#343a50');
   ctx.fillStyle = rim;
   ctx.beginPath();
   ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
   ctx.fill();
   const inner = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.h);
-  inner.addColorStop(0, 'rgba(32, 38, 66, 0.97)');
-  inner.addColorStop(1, 'rgba(16, 19, 36, 0.97)');
+  inner.addColorStop(0, '#1f2440');
+  inner.addColorStop(1, '#141730');
   ctx.fillStyle = inner;
   ctx.beginPath();
-  ctx.roundRect(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8, Math.max(0, radius - 4));
+  ctx.roundRect(rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, Math.max(0, radius - 3));
   ctx.fill();
   ctx.restore();
 }
@@ -221,8 +277,8 @@ export function drawPanel(ctx: Ctx, rect: Rect, radius = 16): void {
 /** A recessed well behind the board tiles. */
 export function drawWell(ctx: Ctx, rect: Rect): void {
   ctx.save();
-  ctx.fillStyle = '#05060c';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillStyle = '#080a14';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 6);
@@ -231,34 +287,35 @@ export function drawWell(ctx: Ctx, rect: Rect): void {
   ctx.restore();
 }
 
-/** Yellow highlight around the selected color, like the original selected.png. */
+/** Frame around the selected color. */
 export function drawSelection(ctx: Ctx, rect: Rect): void {
   ctx.save();
-  ctx.strokeStyle = TEXT_YELLOW;
-  ctx.lineWidth = 4;
-  ctx.shadowColor = 'rgba(255, 242, 0, 0.8)';
-  ctx.shadowBlur = 10 * pixelScale;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = TEXT_GOLD;
   ctx.beginPath();
-  ctx.roundRect(rect.x - 5, rect.y - 3, rect.w + 10, rect.h + 6, 6);
+  ctx.roundRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, 7);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+  ctx.beginPath();
+  ctx.roundRect(rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2, 5);
   ctx.stroke();
   ctx.restore();
 }
 
 export function drawRetryButton(ctx: Ctx, rect: Rect): void {
   ctx.save();
-  ctx.globalAlpha = 180 / 255; // the original drew the retry button slightly see-through
   drawPanel(ctx, rect, 10);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
   const r = rect.w * 0.26;
-  ctx.strokeStyle = TEXT_YELLOW;
-  ctx.fillStyle = TEXT_YELLOW;
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = TEXT_GOLD;
+  ctx.fillStyle = TEXT_GOLD;
+  ctx.lineWidth = 3.5;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, r, -Math.PI * 0.35, Math.PI * 1.45);
   ctx.stroke();
-  // Arrow head at the end of the arc.
   const end = -Math.PI * 0.35;
   const ex = cx + r * Math.cos(end);
   const ey = cy + r * Math.sin(end);
@@ -271,17 +328,59 @@ export function drawRetryButton(ctx: Ctx, rect: Rect): void {
   ctx.restore();
 }
 
-export function drawButton(ctx: Ctx, rect: Rect, label: string, size = 26): void {
-  drawPanel(ctx, rect, 14);
+/** Take-back-one-play button: an arrow curving back to the left. Dimmed when there is nothing to undo. */
+export function drawUndoButton(ctx: Ctx, rect: Rect, enabled: boolean): void {
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 242, 0, 0.55)';
-  ctx.lineWidth = 2;
+  ctx.globalAlpha = enabled ? 1 : 0.4;
+  drawPanel(ctx, rect, 10);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2 + 3;
+  const r = rect.w * 0.24;
+  ctx.strokeStyle = TEXT_GOLD;
+  ctx.fillStyle = TEXT_GOLD;
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.roundRect(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8, 10);
+  ctx.arc(cx, cy, r, Math.PI, 0);
+  ctx.lineTo(cx + r, cy + r * 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - r - 7, cy - 1);
+  ctx.lineTo(cx - r + 7, cy - 1);
+  ctx.lineTo(cx - r, cy + 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A small check mark, for beaten stages. */
+export function drawCheck(ctx: Ctx, cx: number, cy: number, size: number, color = TEXT_GOLD): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, size * 0.22);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - size * 0.45, cy);
+  ctx.lineTo(cx - size * 0.1, cy + size * 0.35);
+  ctx.lineTo(cx + size * 0.5, cy - size * 0.4);
   ctx.stroke();
   ctx.restore();
-  const width = measureText(ctx, label, size);
-  drawText(ctx, label, rect.x + rect.w / 2 - width / 2, rect.y + rect.h / 2 + size * 0.36, size, 4, 1);
+}
+
+export function drawButton(ctx: Ctx, rect: Rect, label: string, size = 26, sublabel?: string): void {
+  drawPanel(ctx, rect, 14);
+  const stretch = 1.05;
+  const labelY = sublabel ? rect.y + rect.h / 2 + size * 0.1 : rect.y + rect.h / 2 + size * 0.36;
+  drawText(ctx, label, rect.x + rect.w / 2 - measureText(ctx, label, size, stretch) / 2, labelY, size, { stretch });
+  if (sublabel) {
+    ctx.save();
+    ctx.font = `500 14px ${BODY_FONT}`;
+    ctx.fillStyle = TEXT_MUTED;
+    ctx.textAlign = 'center';
+    ctx.fillText(sublabel, rect.x + rect.w / 2, rect.y + rect.h / 2 + size * 0.1 + 20);
+    ctx.restore();
+  }
 }
 
 /** The "PIXEL EPIDEMY" title with a strip of tiles, used on the splash and menu screens. */
@@ -289,6 +388,6 @@ export function drawTitle(ctx: Ctx, y: number): void {
   const size = 34;
   const start = VIEW_W / 2 - (COLORS.length * size) / 2;
   COLORS.forEach((color, i) => drawTile(ctx, start + i * size, y - 120, size, color));
-  drawCenteredText(ctx, 'PIXEL', y, 50, 16, 4);
-  drawCenteredText(ctx, 'EPIDEMY', y + 58, 50, 16, 4);
+  drawCenteredText(ctx, 'PIXEL', y, 50, { shadow: 3, stretch: 1.2 });
+  drawCenteredText(ctx, 'EPIDEMY', y + 58, 50, { shadow: 3, stretch: 1.2 });
 }

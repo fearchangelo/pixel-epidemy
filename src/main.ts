@@ -1,11 +1,13 @@
 import './style.css';
 import type { GameMode } from './game/session';
-import { setPixelScale } from './render/draw';
+import { loadProgress } from './game/storage';
+import { setPixelScale, setSymbolsEnabled } from './render/draw';
 import { VIEW_H, VIEW_W } from './render/layout';
 import { GameScreen } from './screens/game';
 import { MenuScreen } from './screens/menu';
 import type { Navigator, Screen } from './screens/screen';
 import { SplashScreen } from './screens/splash';
+import { StageSelectScreen } from './screens/stageSelect';
 import { TutorialScreen } from './screens/tutorial';
 
 /** Longest frame step, so a background tab doesn't eat the timer in one jump. */
@@ -24,24 +26,49 @@ class App implements Navigator {
     this.canvas = canvas;
     this.ctx = ctx;
     this.screen = new SplashScreen(this);
+    setSymbolsEnabled(loadProgress().symbols);
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
 
     // The original reacted on touch release, so this uses pointerup too.
     canvas.addEventListener('pointerup', (event) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = ((event.clientX - rect.left) / rect.width) * VIEW_W;
-      const y = ((event.clientY - rect.top) / rect.height) * VIEW_H;
+      const [x, y] = this.toView(event);
       this.screen.pointer(x, y);
     });
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      const [x, y] = this.toView(event);
+      this.setCursor(this.screen.hover?.(x, y) ?? false);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      this.screen.hover?.(-1, -1);
+      this.setCursor(false);
+    });
     window.addEventListener('keydown', (event) => this.screen.key?.(event.key));
+    // The timer should not run while the tab is hidden: drop the time that passed.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.lastFrame = performance.now();
+    });
 
     requestAnimationFrame(this.frame);
   }
 
+  private toView(event: PointerEvent): [number, number] {
+    const rect = this.canvas.getBoundingClientRect();
+    return [
+      ((event.clientX - rect.left) / rect.width) * VIEW_W,
+      ((event.clientY - rect.top) / rect.height) * VIEW_H,
+    ];
+  }
+
+  private setCursor(clickable: boolean): void {
+    const cursor = clickable ? 'pointer' : 'default';
+    if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
+  }
+
   private frame = (now: number): void => {
-    const msElapsed = Math.min(now - this.lastFrame, MAX_FRAME_MS);
+    const msElapsed = Math.min(Math.max(0, now - this.lastFrame), MAX_FRAME_MS);
     this.lastFrame = now;
     this.screen.update(msElapsed, this.ctx);
     this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
@@ -61,16 +88,25 @@ class App implements Navigator {
     this.scale = this.canvas.width / VIEW_W;
   }
 
-  showMenu(): void {
-    this.screen = new MenuScreen(this);
+  private switchTo(screen: Screen): void {
+    this.screen = screen;
+    this.setCursor(false);
   }
 
-  startGame(mode: GameMode): void {
-    this.screen = new GameScreen(this, mode);
+  showMenu(): void {
+    this.switchTo(new MenuScreen(this));
+  }
+
+  showStageSelect(): void {
+    this.switchTo(new StageSelectScreen(this));
+  }
+
+  startGame(mode: GameMode, startStage = 1): void {
+    this.switchTo(new GameScreen(this, mode, startStage));
   }
 
   showTutorial(): void {
-    this.screen = new TutorialScreen(this);
+    this.switchTo(new TutorialScreen(this));
   }
 }
 

@@ -5,11 +5,18 @@ export interface Screen {
   draw(ctx: CanvasRenderingContext2D): void;
   /** A tap or click, in 480x800 view coordinates. */
   pointer(x: number, y: number): void;
+  /**
+   * Mouse moved (not fired for touch). Returns true when something clickable is under
+   * the pointer so the app can show a hand cursor. Called with (-1, -1) when the mouse leaves.
+   */
+  hover?(x: number, y: number): boolean;
   key?(key: string): void;
 }
 
 export interface Navigator {
   showMenu(): void;
-  startGame(mode: GameMode): void;
+  showStageSelect(): void;
+  /** Starts a game; `startStage` only applies to puzzle mode. */
+  startGame(mode: GameMode, startStage?: number): void;
   showTutorial(): void;
 }

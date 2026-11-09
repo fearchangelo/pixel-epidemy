@@ -26,8 +26,11 @@ export const COLOR_PICKER: Rect = { x: 65, y: 500, w: 350, h: 60 };
 export const COLOR_BUTTON_W = 58;
 
 export const RETRY_BUTTON: Rect = { x: 400, y: 585, w: 50, h: 50 };
+export const UNDO_BUTTON: Rect = { x: 400, y: 647, w: 50, h: 50 };
 export const MOVES_TEXT = { x: 78, y: 605 };
 export const TIMER_TEXT = { x: 80, y: 645 };
+/** Par and best on random boards. */
+export const INFO_TEXT = { x: 80, y: 684 };
 
 /** New: the original relied on Android's Back button. This sits where its ad banner was. */
 export const MENU_BUTTON: Rect = { x: 20, y: 736, w: 120, h: 44 };
