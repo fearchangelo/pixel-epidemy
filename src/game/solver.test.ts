@@ -28,13 +28,17 @@ describe('solver', () => {
   });
 
   it('every stage is solvable within its play budget', () => {
-    // Fewest plays per stage. 12 of 15 stages need exactly their budget.
-    const optimal = [1, 2, 3, 4, 4, 4, 3, 3, 4, 5, 5, 6, 3, 4, 3];
+    // Fewest plays per stage. Most stages need exactly their budget; a few have a spare play.
+    const optimal = [
+      1, 2, 3, 4, 4, 4, 3, 3, 4, 5, 5, 6, 3, 4, 3, // 1–15, from the 2011 game
+      3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 8, 9, 9, // 16–30
+    ];
+    expect(optimal).toHaveLength(STAGES.length);
     STAGES.forEach((stage, i) => {
       const plan = solve(Board.fromRows(stage.rows), stage.plays);
       expect(plan, `${stage.name} is not solvable in ${stage.plays} plays`).not.toBeNull();
       expect(plan!.length, `${stage.name} optimal play count`).toBe(optimal[i]);
       expect(plan!.length).toBeLessThanOrEqual(stage.plays);
     });
-  });
+  }, 60_000);
 });

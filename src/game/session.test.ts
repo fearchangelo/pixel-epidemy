@@ -4,6 +4,9 @@ import { seededRng } from './random';
 import {
   formatTime,
   GameSession,
+  QUICK_BOARD_SIZE,
+  QUICK_KIT,
+  QUICK_PLAYS,
   RANDOM_STAGE_NUMBER,
   RANDOM_STAGE_PLAYS,
   RESULT_DELAY_MS,
@@ -18,13 +21,16 @@ function winStageOne(session: GameSession): void {
 }
 
 describe('stage data', () => {
-  it('has 15 valid 10x10 stages with at least one play each', () => {
-    expect(STAGES).toHaveLength(15);
+  it('has 30 valid square stages with at least one play each', () => {
+    expect(STAGES).toHaveLength(30);
     STAGES.forEach((stage, i) => {
       expect(stage.number).toBe(i + 1);
       expect(stage.plays).toBeGreaterThan(0);
-      expect(stage.rows).toHaveLength(10);
-      for (const row of stage.rows) expect(row).toMatch(/^[RYGBKW]{10}$/);
+      const size = stage.rows.length;
+      expect(size).toBeGreaterThanOrEqual(10);
+      expect(size).toBeLessThanOrEqual(14);
+      for (const row of stage.rows) expect(row).toMatch(new RegExp(`^[RYGBKW]{${size}}$`));
+      if (i < 15) expect(size).toBe(10); // the 2011 stages are all 10x10
     });
   });
 });
@@ -40,14 +46,26 @@ describe('GameSession', () => {
     expect(session.state).toBe('running');
   });
 
-  it('starts quick play on a timed random stage with 22 plays and a par within budget', () => {
+  it('starts quick play on a timed 16x16 board with 30 plays, a kit, and a par within budget', () => {
     const session = new GameSession('quick', seededRng(3));
     expect(session.stageName).toBe('Random Stage');
-    expect(session.playsLeft).toBe(RANDOM_STAGE_PLAYS);
+    expect(session.board.width).toBe(QUICK_BOARD_SIZE);
+    expect(session.playsLeft).toBe(QUICK_PLAYS);
     expect(session.timed).toBe(true);
     expect(session.timeLeftMs).toBe(TIME_LIMIT_MS);
+    expect(session.hasPowerUps).toBe(true);
+    expect(session.inventory).toEqual(QUICK_KIT);
     expect(session.par).toBeGreaterThan(0);
-    expect(session.par).toBeLessThanOrEqual(RANDOM_STAGE_PLAYS);
+    expect(session.par).toBeLessThanOrEqual(QUICK_PLAYS);
+  });
+
+  it("puzzle mode's endless stages stay classic: 10x10, 22 plays, no power-ups", () => {
+    const session = new GameSession('puzzle', seededRng(1), RANDOM_STAGE_NUMBER);
+    expect(session.board.width).toBe(10);
+    expect(session.playsLeft).toBe(RANDOM_STAGE_PLAYS);
+    expect(session.hasPowerUps).toBe(false);
+    session.arm('bomb');
+    expect(session.armed).toBeNull();
   });
 
   it('does not use up a play when the tap changes nothing', () => {
@@ -154,7 +172,7 @@ describe('GameSession', () => {
     const session = new GameSession('puzzle', seededRng(9));
     session.stageNumber = STAGES.length;
     session.startStage();
-    expect(session.stageName).toBe('Stage 15');
+    expect(session.stageName).toBe(STAGES[STAGES.length - 1].name);
     // Swap in a board that one play solves, then make that play.
     session.board = Board.fromRows(
       Array.from({ length: 10 }, (_, y) => (y === 0 ? 'R' + 'W'.repeat(9) : 'W'.repeat(10))),
@@ -193,5 +211,79 @@ describe('formatTime', () => {
     expect(formatTime(5_340)).toBe('05.3');
     expect(formatTime(0)).toBe('00.0');
     expect(formatTime(-50)).toBe('00.0');
+  });
+});
+
+describe('power-ups', () => {
+  function quick(): GameSession {
+    return new GameSession('quick', seededRng(7));
+  }
+
+  it('arms and disarms, and only with stock', () => {
+    const s = quick();
+    s.arm('bomb');
+    expect(s.armed).toBe('bomb');
+    s.arm('bomb');
+    expect(s.armed).toBeNull();
+    s.arm('swap');
+    expect(s.armed).toBe('swap');
+    s.arm('bomb'); // switching
+    expect(s.armed).toBe('bomb');
+    s.inventory.bomb = 0;
+    s.armed = null;
+    s.arm('bomb');
+    expect(s.armed).toBeNull();
+  });
+
+  it('bomb paints the blast, costs a play and an item, then disarms', () => {
+    const s = quick();
+    s.selectColor('W');
+    s.arm('bomb');
+    expect(s.affectedTiles(5, 5)).toHaveLength(13);
+    expect(s.affectedTiles(0, 0)).toHaveLength(6); // clipped at the corner
+    expect(s.play(5, 5)).toBe(true);
+    for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) expect(s.board.colorAt(x, y)).toBe('W');
+    for (const [x, y] of [[3, 5], [7, 5], [5, 3], [5, 7]]) expect(s.board.colorAt(x, y)).toBe('W');
+    expect(s.inventory.bomb).toBe(QUICK_KIT.bomb - 1);
+    expect(s.armed).toBeNull();
+    expect(s.playsLeft).toBe(QUICK_PLAYS - 1);
+    expect(s.playsUsed).toBe(1);
+  });
+
+  it('swap recolors every tile of the tapped color board-wide', () => {
+    const s = quick();
+    const from = s.board.colorAt(3, 3);
+    const to = from === 'K' ? 'W' : 'K';
+    const count = s.board.tilesOfColor(from).length;
+    s.selectColor(to);
+    s.arm('swap');
+    expect(s.affectedTiles(3, 3)).toHaveLength(count);
+    expect(s.play(3, 3)).toBe(true);
+    expect(s.board.tilesOfColor(from)).toHaveLength(0);
+    expect(s.inventory.swap).toBe(0);
+    expect(s.playsLeft).toBe(QUICK_PLAYS - 1);
+  });
+
+  it('a wasted armed tap keeps the item, the play and the armed state', () => {
+    const s = quick();
+    const color = s.board.colorAt(2, 2);
+    s.selectColor(color);
+    s.arm('swap');
+    expect(s.wouldChange(2, 2)).toBe(false);
+    expect(s.play(2, 2)).toBe(false);
+    expect(s.inventory.swap).toBe(1);
+    expect(s.armed).toBe('swap');
+    expect(s.playsLeft).toBe(QUICK_PLAYS);
+  });
+
+  it('undo gives the item back', () => {
+    const s = quick();
+    s.selectColor(s.board.colorAt(8, 8) === 'R' ? 'B' : 'R');
+    s.arm('bomb');
+    s.play(8, 8);
+    expect(s.inventory.bomb).toBe(1);
+    expect(s.undo()).toBe(true);
+    expect(s.inventory.bomb).toBe(2);
+    expect(s.armed).toBeNull();
   });
 });

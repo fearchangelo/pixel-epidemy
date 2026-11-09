@@ -7,9 +7,12 @@ export const FADE_MS = 800;
 /** Initial "time since change" for tiles, so they start fully faded in. */
 const SETTLED_MS = 20_000;
 
-/** Random boards get this many "blur" passes (min inclusive, max exclusive), as in the original. */
-const MIN_BLUR = 80;
-const MAX_BLUR = 120;
+/**
+ * Random boards get this many "blur" passes per tile (min inclusive, max exclusive):
+ * the original's 80–120 passes on a 10x10 board, scaled to the board's area.
+ */
+const MIN_BLUR_PER_TILE = 0.8;
+const MAX_BLUR_PER_TILE = 1.2;
 
 const NEIGHBORS_8: ReadonlyArray<readonly [number, number]> = [
   [1, 0], [-1, 0], [0, 1], [0, -1],
@@ -61,7 +64,8 @@ export class Board {
       newTile(COLORS[randomInt(rng, COLORS.length)]),
     );
     const board = new Board(width, height, tiles);
-    board.blur(rng, randomIntBetween(rng, MIN_BLUR, MAX_BLUR));
+    const area = width * height;
+    board.blur(rng, randomIntBetween(rng, Math.round(MIN_BLUR_PER_TILE * area), Math.round(MAX_BLUR_PER_TILE * area)));
     return board;
   }
 
@@ -118,6 +122,58 @@ export class Board {
       stack.push([cx, cy - 1], [cx, cy + 1], [cx - 1, cy], [cx + 1, cy]);
     }
     return group;
+  }
+
+  /**
+   * The bomb's blast around (x, y), clipped to the board: the 3x3 square plus one more
+   * tile straight out from each side (13 tiles in the open).
+   */
+  blastTiles(x: number, y: number): Array<[number, number]> {
+    if (!this.inBounds(x, y)) return [];
+    const tiles: Array<[number, number]> = [];
+    for (let ty = y - 1; ty <= y + 1; ty++) {
+      for (let tx = x - 1; tx <= x + 1; tx++) {
+        if (this.inBounds(tx, ty)) tiles.push([tx, ty]);
+      }
+    }
+    for (const [tx, ty] of [[x - 2, y], [x + 2, y], [x, y - 2], [x, y + 2]] as const) {
+      if (this.inBounds(tx, ty)) tiles.push([tx, ty]);
+    }
+    return tiles;
+  }
+
+  /** Every tile of one color, wherever it is: the swap's area. */
+  tilesOfColor(color: Color): Array<[number, number]> {
+    const tiles: Array<[number, number]> = [];
+    this.forEachTile((tile, x, y) => {
+      if (tile.color === color) tiles.push([x, y]);
+    });
+    return tiles;
+  }
+
+  /** Repaints the given tiles, fading the ones that change. Returns how many changed. */
+  paintTiles(tiles: ReadonlyArray<readonly [number, number]>, newColor: Color): number {
+    let changed = 0;
+    for (const [x, y] of tiles) {
+      const tile = this.tile(x, y);
+      if (tile.color === newColor) continue;
+      tile.previous = tile.color;
+      tile.color = newColor;
+      tile.msSinceChange = 0;
+      changed++;
+    }
+    return changed;
+  }
+
+  /** Bomb: the blast around (x, y) takes the new color, groups ignored. */
+  paintBlast(x: number, y: number, newColor: Color): number {
+    return this.paintTiles(this.blastTiles(x, y), newColor);
+  }
+
+  /** Swap: every tile of one color becomes another, board-wide. */
+  replaceColor(from: Color, to: Color): number {
+    if (from === to) return 0;
+    return this.paintTiles(this.tilesOfColor(from), to);
   }
 
   /**

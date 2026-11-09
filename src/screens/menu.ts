@@ -53,7 +53,7 @@ export class MenuScreen implements Screen {
     drawTitle(ctx, 230);
     for (const button of this.buttons) drawButton(ctx, button.rect, button.label, 26, button.sublabel);
     let y = 665;
-    y = drawParagraph(ctx, 'Puzzle: 15 stages, then endless random boards. Quick Play: one random board.', y, 380, 15, TEXT_MUTED);
+    y = drawParagraph(ctx, `Puzzle: ${STAGES.length} stages, then endless random boards. Quick Play: one big random board.`, y, 380, 15, TEXT_MUTED);
     if (this.progress.quickBest !== null) {
       drawParagraph(ctx, `Quick Play best: ${this.progress.quickBest} plays`, y + 4, 380, 15, TEXT_MUTED);
     }

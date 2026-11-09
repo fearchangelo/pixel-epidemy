@@ -6,10 +6,12 @@ import {
   drawCenteredText,
   drawPanel,
   drawParagraph,
+  drawPowerUpButton,
   drawRetryButton,
   drawSelection,
   drawText,
   drawTile,
+  drawUndoButton,
   drawWell,
   TEXT_GOLD,
 } from '../render/draw';
@@ -46,6 +48,10 @@ function drawArrow(ctx: Ctx, x: number, y: number): void {
 const BEFORE = ['RRBBW', 'RGGBW', 'YGGBB', 'YYGKB', 'WYKKR'];
 const AFTER_TAP = ['RRBBW', 'RBBBW', 'YBBBB', 'YYBKB', 'WYKKR'];
 const SOLVED = ['BBBBB', 'BBBBB', 'BBBBB', 'BBBBB', 'BBBBB'];
+/** BEFORE with a blue bomb dropped on the center tile: the 3x3 square plus one tile out each side. */
+const BOMBED = ['RRBBW', 'RBBBW', 'BBBBB', 'YBBBB', 'WYBKR'];
+/** BEFORE with every green swapped to blue. */
+const SWAPPED = ['RRBBW', 'RBBBW', 'YBBBB', 'YYBKB', 'WYKKR'];
 
 interface Page {
   title: string;
@@ -87,11 +93,27 @@ const PAGES: Page[] = [
   },
   {
     title: 'Plays and time',
-    text: 'Each stage gives you a few plays and 90 seconds. Puzzle mode has 15 stages, then endless random boards. Quick Play is a random board with 22 plays. The arrow button restarts a stage.',
+    text: 'Each stage gives you a few plays. Puzzle mode has 30 untimed stages, then endless random boards. Quick Play is a big random board with 30 plays, 90 seconds and a par to beat. Undo takes back one play; the circle arrow restarts.',
     illustrate(ctx, y) {
       drawText(ctx, 'Plays Left: 3', 70, y + 20, 22);
       drawText(ctx, 'Time Left: 90.0', 70, y + 60, 22);
+      drawUndoButton(ctx, { x: 310, y: y + 10, w: 50, h: 50 }, true);
       drawRetryButton(ctx, { x: 370, y: y + 10, w: 50, h: 50 });
+    },
+  },
+  {
+    title: 'Power-ups',
+    text: 'Quick Play gives you 2 bombs and 1 swap per board. Tap a power-up, then a tile. Bomb: the 3x3 square around the tile, plus one tile out from each side, takes your color. Swap: every tile of that tile\u2019s color becomes your color. Each use costs a play.',
+    illustrate(ctx, y) {
+      drawPowerUpButton(ctx, { x: 110, y, w: 50, h: 50 }, 'bomb', 2, false);
+      drawPowerUpButton(ctx, { x: 320, y, w: 50, h: 50 }, 'swap', 1, false);
+      const boardsY = y + 70;
+      drawMiniBoard(ctx, BEFORE, 60, boardsY);
+      drawMiniBoard(ctx, BOMBED, 60, boardsY + 160);
+      drawMiniBoard(ctx, BEFORE, 280, boardsY);
+      drawMiniBoard(ctx, SWAPPED, 280, boardsY + 160);
+      drawText(ctx, 'bomb at center', 60, boardsY + 150, 14, { color: '#9aa3c0', shadow: 0 });
+      drawText(ctx, 'swap green', 280, boardsY + 150, 14, { color: '#9aa3c0', shadow: 0 });
     },
   },
 ];

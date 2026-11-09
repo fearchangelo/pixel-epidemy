@@ -11,13 +11,26 @@ import type { Color } from './colors';
  * touches nothing can't merge anything, so it is never tried. Lower bound for
  * pruning: each play removes at most one color from the board.
  */
-export function solve(board: Board, maxPlays: number): Play[] | null {
+export function solve(board: Board, maxPlays: number, options: SolveOptions = {}): Play[] | null {
   const start = Grid.fromRows(board.toRows());
+  const budget = { nodes: options.maxNodes ?? Infinity };
   for (let depth = 0; depth <= maxPlays; depth++) {
     const path: Play[] = [];
-    if (search(start, depth, path, new Map())) return path;
+    if (search(start, depth, path, new Map(), budget)) return path;
+    if (budget.nodes <= 0) throw new SearchBudgetExceeded(depth);
   }
   return null;
+}
+
+export interface SolveOptions {
+  /** Give up (throw SearchBudgetExceeded) after visiting this many positions. */
+  maxNodes?: number;
+}
+
+export class SearchBudgetExceeded extends Error {
+  constructor(readonly depthReached: number) {
+    super(`Solver gave up at depth ${depthReached}`);
+  }
 }
 
 export interface Play {
@@ -52,7 +65,8 @@ export function greedyPlays(board: Board, maxPlays = 60): number {
   return maxPlays;
 }
 
-function search(grid: Grid, playsLeft: number, path: Play[], seen: Map<string, number>): boolean {
+function search(grid: Grid, playsLeft: number, path: Play[], seen: Map<string, number>, budget: { nodes: number }): boolean {
+  if (--budget.nodes < 0) return false;
   const colorsLeft = grid.distinctColors();
   if (colorsLeft === 1) return true;
   if (colorsLeft - 1 > playsLeft) return false;
@@ -67,7 +81,7 @@ function search(grid: Grid, playsLeft: number, path: Play[], seen: Map<string, n
     for (const color of region.neighborColors) {
       const next = grid.recolor(region.tiles, color);
       path.push({ x: region.tiles[0] % grid.width, y: Math.floor(region.tiles[0] / grid.width), color });
-      if (search(next, playsLeft - 1, path, seen)) return true;
+      if (search(next, playsLeft - 1, path, seen, budget)) return true;
       path.pop();
     }
   }

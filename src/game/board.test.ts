@@ -113,3 +113,27 @@ describe('Board.restore', () => {
     expect(() => board.restore(['R'])).toThrow();
   });
 });
+
+describe('Board power-up operations', () => {
+  it('blastTiles is a 3x3 square plus one tile out from each side, clipped to the board', () => {
+    const board = Board.fromRows(['RRRRR', 'RRRRR', 'RRGRR', 'RRRRR', 'RRRRR']);
+    const blast = board.blastTiles(2, 2);
+    expect(blast).toHaveLength(13);
+    expect(blast).toContainEqual([0, 2]);
+    expect(blast).toContainEqual([2, 4]);
+    expect(blast).not.toContainEqual([0, 0]);
+    expect(board.blastTiles(0, 0)).toHaveLength(6); // 2x2 corner square + (2,0) + (0,2)
+    expect(board.blastTiles(9, 9)).toEqual([]);
+    expect(board.paintBlast(2, 2, 'R')).toBe(1); // only the green center changes
+    expect(board.isSolved()).toBe(true);
+  });
+
+  it('replaceColor recolors every tile of a color, anywhere', () => {
+    const board = Board.fromRows(['RGR', 'GBG', 'RGR']);
+    expect(board.tilesOfColor('G')).toHaveLength(4);
+    expect(board.replaceColor('G', 'R')).toBe(4);
+    expect(board.toRows()).toEqual(['RRR', 'RBR', 'RRR']);
+    expect(board.replaceColor('R', 'R')).toBe(0);
+    expect(fadeProgress(board.tileAt(1, 0))).toBe(0);
+  });
+});

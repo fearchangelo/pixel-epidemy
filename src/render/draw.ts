@@ -353,6 +353,74 @@ export function drawUndoButton(ctx: Ctx, rect: Rect, enabled: boolean): void {
   ctx.restore();
 }
 
+/**
+ * A power-up button with its remaining count. `armed` frames it like the selected color;
+ * an empty one is dimmed.
+ */
+export function drawPowerUpButton(ctx: Ctx, rect: Rect, kind: 'bomb' | 'swap', count: number, armed: boolean): void {
+  ctx.save();
+  ctx.globalAlpha = count > 0 ? 1 : 0.4;
+  drawPanel(ctx, rect, 10);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  ctx.strokeStyle = TEXT_GOLD;
+  ctx.fillStyle = TEXT_GOLD;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  if (kind === 'bomb') {
+    // Ball with a short fuse and a spark.
+    ctx.beginPath();
+    ctx.arc(cx - 2, cy + 4, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx + 5, cy - 5);
+    ctx.quadraticCurveTo(cx + 12, cy - 10, cx + 12, cy - 16);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx + 12, cy - 17, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Two opposing arrows.
+    const w = 14;
+    ctx.beginPath();
+    ctx.moveTo(cx - w, cy - 6);
+    ctx.lineTo(cx + w, cy - 6);
+    ctx.moveTo(cx + w, cy - 6);
+    ctx.lineTo(cx + w - 7, cy - 12);
+    ctx.moveTo(cx + w, cy - 6);
+    ctx.lineTo(cx + w - 7, cy);
+    ctx.moveTo(cx + w, cy + 7);
+    ctx.lineTo(cx - w, cy + 7);
+    ctx.moveTo(cx - w, cy + 7);
+    ctx.lineTo(cx - w + 7, cy + 1);
+    ctx.moveTo(cx - w, cy + 7);
+    ctx.lineTo(cx - w + 7, cy + 13);
+    ctx.stroke();
+  }
+  // Count badge.
+  ctx.globalAlpha = 1;
+  const bx = rect.x + rect.w - 8;
+  const by = rect.y + 8;
+  ctx.fillStyle = count > 0 ? TEXT_GOLD : '#4a5068';
+  ctx.beginPath();
+  ctx.arc(bx, by, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#14172c';
+  ctx.font = `bold 12px ${BODY_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(count), bx, by + 0.5);
+  if (armed) {
+    ctx.strokeStyle = TEXT_GOLD;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, 13);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** A small check mark, for beaten stages. */
 export function drawCheck(ctx: Ctx, cx: number, cy: number, size: number, color = TEXT_GOLD): void {
   ctx.save();
