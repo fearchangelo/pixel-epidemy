@@ -1,4 +1,5 @@
 import type { GameMode } from '../game/session';
+import type { RaceIntent } from './race';
 
 export interface Screen {
   update(msElapsed: number, ctx: CanvasRenderingContext2D): void;
@@ -19,4 +20,6 @@ export interface Navigator {
   /** Starts a game; `startStage` only applies to puzzle mode. */
   startGame(mode: GameMode, startStage?: number): void;
   showTutorial(): void;
+  showRaceMenu(): void;
+  startRace(intent: RaceIntent): void;
 }

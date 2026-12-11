@@ -68,6 +68,14 @@ describe('rooms', () => {
     expect(last('a', 'room').room.members).toHaveLength(2);
   });
 
+  it('renames a joiner whose name is already in the room', async () => {
+    await send('a', { action: 'create', name: 'Brisk Otter' });
+    await send('b', { action: 'join', room: last('a', 'room').room.code, name: 'Brisk Otter' });
+    const names = last('b', 'room').room.members.map((m) => m.name);
+    expect(new Set(names).size).toBe(2);
+    expect(names[0]).toBe('Brisk Otter');
+  });
+
   it('rejects bad names, codes and unknown rooms', async () => {
     await send('a', { action: 'create', name: '<b>hi</b>' });
     expect(last('a', 'error').code).toBe('bad-request');

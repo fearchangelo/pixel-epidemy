@@ -17,6 +17,7 @@ import {
   RACE_PLAYS,
   RACE_SIZE,
   RACE_TIME_MS,
+  randomName,
   randomRoomCode,
   randomSeed,
   replay,
@@ -162,17 +163,26 @@ async function join(connectionId: string, message: Record<string, unknown>, deps
   await leave(connectionId, deps);
 
   const now = deps.now();
+  const name = await uniqueName(code, message.name, deps);
   let result = 'full';
   if (room.status === 'lobby') {
-    result = await deps.store.addMember(newMember(code, connectionId, message.name, 'player', now), MAX_PLAYERS);
+    result = await deps.store.addMember(newMember(code, connectionId, name, 'player', now), MAX_PLAYERS);
   }
   if (result === 'full') {
-    result = await deps.store.addMember(newMember(code, connectionId, message.name, 'spectator', now), MAX_SPECTATORS);
+    result = await deps.store.addMember(newMember(code, connectionId, name, 'spectator', now), MAX_SPECTATORS);
   }
   if (result === 'no-room') throw new ClientError('no-room', `Room ${code} has closed.`);
   if (result === 'full') throw new ClientError('full', `Room ${code} is full.`);
   await deps.store.setConnection(connectionId, code);
   await broadcastRoom(code, deps);
+}
+
+/** Two tabs of one browser share a saved name; give a joiner a fresh one if theirs is taken. */
+async function uniqueName(code: string, wanted: string, deps: Deps): Promise<string> {
+  const taken = new Set((await deps.store.getMembers(code)).map((m) => m.name));
+  let name = wanted;
+  for (let attempt = 0; taken.has(name) && attempt < 20; attempt++) name = randomName(deps.rng);
+  return name;
 }
 
 async function start(connectionId: string, deps: Deps): Promise<void> {
