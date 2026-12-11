@@ -1,6 +1,6 @@
 # Spec: Race mode and Daily Puzzle
 
-Status: in progress (branch `race-mode`). This spec covers the online features added to the
+Status: shipped (milestones 1–6 done; live at https://d2aakn1vwas6fx.cloudfront.net). This spec covers the online features added to the
 browser game, and the AWS stack that hosts them.
 
 ## Goals

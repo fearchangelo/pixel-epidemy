@@ -1,6 +1,18 @@
 # Pixel Epidemy
 
-A TypeScript port of Pixel Epidemy, a flood-fill puzzle game originally written for Android in 2011.
+A flood-fill puzzle game originally written for Android in 2011, ported to TypeScript and the browser,
+with **live multiplayer races** and a **Daily Puzzle with a global leaderboard** on a fully
+serverless AWS backend.
+
+**▶ Play it: [d2aakn1vwas6fx.cloudfront.net](https://d2aakn1vwas6fx.cloudfront.net)**. To try a
+race alone, open **Race → Create room** and paste the invite link into a second window.
+
+<p align="center">
+  <img src="docs/screenshots/race-lobby.png" width="250" alt="Race lobby with a room code and two players" />
+  <img src="docs/screenshots/race.png" width="250" alt="A race in progress, with the opponent's board in miniature" />
+  <img src="docs/screenshots/race-results.png" width="250" alt="Race results" />
+</p>
+
 The original Java source is kept in [`java/src`](java/src).
 
 ## How to play
@@ -17,6 +29,13 @@ Each stage gives you a limited number of plays. You can take back your last play
   use costs a play like any other tap. Each board shows a **par** (the plays a greedy bot needs
   on it without power-ups); your best is remembered.
 
+- **Daily Puzzle**: one 14×14 board per UTC day, the same for everyone, 30 plays, untimed. Solve
+  it and your play count goes on the global top 10.
+- **Race**: up to 4 players get the same 12×12 board: 25 plays, 90 seconds, no undo. You see the
+  other players' boards live, in miniature. Share the room code or invite link. Anyone who joins
+  a full room or a race in progress watches. Ranking: solved first by fewest plays, then by who
+  finished first; then the unsolved, by how much of the board they flooded.
+
 Progress and settings are saved in the browser. With a mouse, hovering a tile outlines the group
 a click would repaint. **Color symbols** (menu toggle) puts a distinct shape on every color for
 players who can't tell some colors apart.
@@ -25,15 +44,59 @@ Keyboard: `1`–`6` pick a color, `B`/`S` arm bomb/swap, `Z`/`Backspace` undoes,
 stage, `Enter`/`Space` continues after a result, `Esc` disarms or goes back, `S` on the menu
 toggles color symbols.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser<br/>Vite + Canvas] -- static files --> CF[CloudFront] --> S3[(S3, private)]
+  B <-- "wss:// JSON" --> APIGW[API Gateway<br/>WebSocket API]
+  APIGW -- "$connect / $disconnect / $default" --> L[Lambda<br/>Node 22, arm64]
+  L -- "imports src/game" --- R{{shared rules}}
+  L <--> D[(DynamoDB<br/>single table, TTL)]
+  L -- postToConnection --> APIGW
+```
+
+Everything is pay-per-use, with no always-on compute, so the idle cost is close to $0. The
+whole stack is one CDK app in [`infra/`](infra). The design, the protocol and the data model are
+in [`docs/SPEC-online.md`](docs/SPEC-online.md).
+
+### Decisions and tradeoffs
+
+- **The server replays every play with the browser's own rules.** `src/game` has no DOM code,
+  so the Lambda bundles the same `Board` and flood fill. Each race play is re-applied
+  server-side, and a daily score only counts if its full play list solves that day's board.
+  The browser can't claim a solve it didn't make, and nobody wrote the rules twice.
+- **Seeds, not boards.** A race or daily board is just a 32-bit seed. Every client generates the
+  same board locally, so the start message is a few bytes. After that, each play sends the
+  board as 12 row strings, small enough to send in full on every play.
+- **Optimistic local play.** Your own taps paint immediately. The server confirms each one with
+  a play index (`n`), so duplicated or reordered sends can't double-count. If the server refuses
+  a play, the client snaps back to the server's board.
+- **No timers on the server.** A race stores `startsAt`. The 90-second limit is enforced lazily
+  (late plays are refused), and "race over" is derived from state on both sides. Nothing has to
+  wake up when a race ends, so no scheduler or step function is needed.
+- **WebSockets here, polling elsewhere.** A race updates several times a second and every player
+  needs every other player's moves, which suits push. API Gateway bills per message and per
+  connected minute, so idle lobbies cost almost nothing. (For a chat app with slow traffic I chose
+  short polling instead; the right answer depends on the update rate.)
+- **Single-table DynamoDB with conditional writes.** Joins check the room's capacity atomically.
+  Each play is appended only if the stored play count matches (`size(moves) = :n`). Rooms,
+  members and connections expire by TTL, so there's no cleanup job.
+- **Guardrails for a public demo:** stage throttling, a 4 KB message cap, names picked from fixed
+  word lists (no free text to moderate), vowel-free room codes (no accidental words), and an
+  AWS Budget alarm on the account.
+
 ## Development
 
-Needs Node.js 20 or newer.
+Needs Node.js 22 or newer. For `npm run dev` against a deployed server, put `VITE_WS_URL=wss://…/live` in `.env.development.local`.
 
 ```sh
 npm install
 npm run dev        # play at http://localhost:5173
-npm test           # game rule tests (Vitest)
+npm test           # game rules and server tests (Vitest)
 npm run build      # typecheck + production build into dist/
+npm run deploy     # build, then deploy the CDK stack (needs AWS credentials)
+npm run smoke -- wss://…/live   # two bots race against a deployed server
 npm run stages     # regenerate stage data: stagesOriginal.ts from the Java, stagesExtra.ts from patterns
 ```
 
@@ -44,7 +107,11 @@ npm run stages     # regenerate stage data: stagesOriginal.ts from the Java, sta
 | `src/game/` | Rules with no drawing code: board and flood fill, game session (plays, timer, stage progression), stage data, saved progress, and a solver that the tests use to prove every stage is solvable within its budget |
 | `src/render/` | Canvas drawing and the 480×800 layout, using the original's screen proportions |
 | `src/screens/` | Splash, menu, stage select, tutorial and game screens |
+| `src/game/race.ts` | Online rules shared with the server: seeded boards, replay checks, ranking, names and room codes |
+| `src/net/` | Message protocol (shared) and the browser WebSocket client |
 | `src/main.ts` | Canvas setup, game loop, input and screen switching |
+| `server/` | Lambda handler: room and daily logic behind `Store`/`Sender` interfaces, DynamoDB store, tests with an in-memory store |
+| `infra/` | AWS CDK app: S3 + CloudFront, WebSocket API, Lambda, DynamoDB |
 | `java/src/` | The original 2011 Android source (decompiled) |
 
 ## Stages
