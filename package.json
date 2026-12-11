@@ -6,13 +6,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "stages": "node scripts/extract-stages.mjs && node scripts/generate-extra-stages.mjs"
+    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json",
+    "stages": "node scripts/extract-stages.mjs && node scripts/generate-extra-stages.mjs",
+    "deploy": "npm run build && npm --prefix infra run deploy",
+    "smoke": "npx --prefix infra tsx scripts/smoke-race.ts"
   },
   "devDependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1189.0",
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",
     "vitest": "^5.1.0"

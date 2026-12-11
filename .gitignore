@@ -5,3 +5,6 @@ out/
 build/
 node_modules/
 dist/
+infra/cdk.out/
+.env.local
+!infra/bin/
