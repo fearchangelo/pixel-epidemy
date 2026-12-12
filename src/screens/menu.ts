@@ -13,10 +13,10 @@ interface MenuButton {
 }
 
 const BUTTON_W = 300;
-const BUTTON_H = 64;
-const BUTTON_GAP = 14;
+const BUTTON_H = 58;
+const BUTTON_GAP = 12;
 /** The button block is centered on this y. */
-const BUTTONS_CENTER_Y = 505;
+const BUTTONS_CENTER_Y = 478;
 const SYMBOLS_TOGGLE: Rect = { x: 130, y: 728, w: 220, h: 44 };
 
 function puzzleSublabel(progress: Progress): string | undefined {
@@ -30,6 +30,8 @@ function buildButtons(progress: Progress): MenuButton[] {
   const entries: Omit<MenuButton, 'rect'>[] = [
     { label: 'Puzzle', sublabel: puzzleSublabel(progress), action: (nav) => nav.showStageSelect() },
     { label: 'Quick Play', action: (nav) => nav.startGame('quick') },
+    { label: 'Daily Puzzle', sublabel: 'Same board for everyone today', action: (nav) => nav.startGame('daily') },
+    { label: 'Race', sublabel: 'Up to 4 players, live', action: (nav) => nav.showRaceMenu() },
     { label: 'Tutorial', action: (nav) => nav.showTutorial() },
   ];
   const total = entries.length * BUTTON_H + (entries.length - 1) * BUTTON_GAP;
@@ -53,7 +55,7 @@ export class MenuScreen implements Screen {
     drawTitle(ctx, 230);
     for (const button of this.buttons) drawButton(ctx, button.rect, button.label, 26, button.sublabel);
     let y = 665;
-    y = drawParagraph(ctx, `Puzzle: ${STAGES.length} stages, then endless random boards. Quick Play: one big random board.`, y, 380, 15, TEXT_MUTED);
+    y = drawParagraph(ctx, `${STAGES.length} puzzle stages, a daily board with a global top 10, and live races with friends.`, y, 380, 15, TEXT_MUTED);
     if (this.progress.quickBest !== null) {
       drawParagraph(ctx, `Quick Play best: ${this.progress.quickBest} plays`, y + 4, 380, 15, TEXT_MUTED);
     }

@@ -4,11 +4,15 @@ import { loadProgress } from './game/storage';
 import { setPixelScale, setSymbolsEnabled } from './render/draw';
 import { VIEW_H, VIEW_W } from './render/layout';
 import { GameScreen } from './screens/game';
+import { DailyScreen } from './screens/daily';
 import { MenuScreen } from './screens/menu';
+import { RaceScreen, type RaceIntent } from './screens/race';
+import { RaceMenuScreen } from './screens/raceMenu';
 import type { Navigator, Screen } from './screens/screen';
 import { SplashScreen } from './screens/splash';
 import { StageSelectScreen } from './screens/stageSelect';
 import { TutorialScreen } from './screens/tutorial';
+import { normalizeRoomCode } from './game/race';
 
 /** Longest frame step, so a background tab doesn't eat the timer in one jump. */
 const MAX_FRAME_MS = 250;
@@ -25,7 +29,10 @@ class App implements Navigator {
     if (!ctx) throw new Error('Canvas 2D is not supported');
     this.canvas = canvas;
     this.ctx = ctx;
-    this.screen = new SplashScreen(this);
+    // An invite link (?room=KQZT) goes straight to that room's lobby.
+    const invite = normalizeRoomCode(new URLSearchParams(location.search).get('room'));
+    if (invite) history.replaceState(null, '', location.pathname);
+    this.screen = invite ? new RaceScreen(this, { kind: 'join', code: invite }) : new SplashScreen(this);
     setSymbolsEnabled(loadProgress().symbols);
 
     window.addEventListener('resize', () => this.resize());
@@ -102,11 +109,19 @@ class App implements Navigator {
   }
 
   startGame(mode: GameMode, startStage = 1): void {
-    this.switchTo(new GameScreen(this, mode, startStage));
+    this.switchTo(mode === 'daily' ? new DailyScreen(this) : new GameScreen(this, mode, startStage));
   }
 
   showTutorial(): void {
     this.switchTo(new TutorialScreen(this));
+  }
+
+  showRaceMenu(): void {
+    this.switchTo(new RaceMenuScreen(this));
+  }
+
+  startRace(intent: RaceIntent): void {
+    this.switchTo(new RaceScreen(this, intent));
   }
 }
 

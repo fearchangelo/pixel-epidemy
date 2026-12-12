@@ -46,23 +46,31 @@ export interface Play {
  * thoughtful human, which is the point.
  */
 export function greedyPlays(board: Board, maxPlays = 60): number {
+  return greedyPath(board, maxPlays)?.length ?? maxPlays;
+}
+
+/** The greedy bot's plays, in order, or null if it can't solve the board within `maxPlays`. */
+export function greedyPath(board: Board, maxPlays = 60): Play[] | null {
   let grid = Grid.fromRows(board.toRows());
-  for (let plays = 0; plays < maxPlays; plays++) {
-    if (grid.distinctColors() === 1) return plays;
-    let best: { grid: Grid; groups: number; largest: number } | null = null;
+  const path: Play[] = [];
+  while (path.length < maxPlays) {
+    if (grid.distinctColors() === 1) return path;
+    let best: { grid: Grid; groups: number; largest: number; play: Play } | null = null;
     for (const region of grid.regions()) {
       for (const color of region.neighborColors) {
         const next = grid.recolor(region.tiles, color);
         const regions = next.regions();
         const largest = Math.max(...regions.map((r) => r.tiles.length));
         if (!best || regions.length < best.groups || (regions.length === best.groups && largest > best.largest)) {
-          best = { grid: next, groups: regions.length, largest };
+          const play = { x: region.tiles[0] % grid.width, y: Math.floor(region.tiles[0] / grid.width), color };
+          best = { grid: next, groups: regions.length, largest, play };
         }
       }
     }
     grid = best!.grid;
+    path.push(best!.play);
   }
-  return maxPlays;
+  return grid.distinctColors() === 1 ? path : null;
 }
 
 function search(grid: Grid, playsLeft: number, path: Play[], seen: Map<string, number>, budget: { nodes: number }): boolean {

@@ -1,10 +1,12 @@
 import { Board } from './board';
 import type { Color } from './colors';
+import { DAILY_PLAYS, DAILY_SIZE, dailySeed, seededBoard, utcDay, type Move } from './race';
 import type { Rng } from './random';
 import { greedyPlays } from './solver';
 import { STAGES } from './stages';
 
-export type GameMode = 'puzzle' | 'quick';
+/** puzzle: hand-made stages; quick: one big timed board with power-ups; daily: the day's seeded board, untimed. */
+export type GameMode = 'puzzle' | 'quick' | 'daily';
 export type GameState = 'running' | 'won' | 'lost';
 
 /**
@@ -38,6 +40,7 @@ export function formatTime(ms: number): string {
 
 interface Snapshot {
   rows: string[];
+  moves: number;
   playsLeft: number;
   playsUsed: number;
   inventory: Inventory;
@@ -60,6 +63,10 @@ export class GameSession {
   msSinceFinished = 0;
   /** Goes up every time a stage (re)starts, so the view knows to reset its animations. */
   round = 0;
+  /** Plays made on this board, in order (what the server replays to check a daily solve). */
+  moves: Move[] = [];
+  /** The UTC day a daily game is for, fixed when the game starts. */
+  readonly day = utcDay(Date.now());
   private undoSnapshot: Snapshot | null = null;
 
   constructor(
@@ -72,6 +79,7 @@ export class GameSession {
   }
 
   get stageName(): string {
+    if (this.mode === 'daily') return `Daily Puzzle ${this.day}`;
     return STAGES[this.stageNumber - 1]?.name ?? 'Random Stage';
   }
 
@@ -81,7 +89,7 @@ export class GameSession {
 
   /** Only random boards run against the clock. */
   get timed(): boolean {
-    return this.isRandomStage;
+    return this.isRandomStage && this.mode !== 'daily';
   }
 
   /** Whether this game has power-ups at all (only Quick Play does). */
@@ -105,6 +113,10 @@ export class GameSession {
       this.board = Board.fromRows(stage.rows);
       this.playsLeft = stage.plays;
       this.par = null;
+    } else if (this.mode === 'daily') {
+      this.board = seededBoard(dailySeed(this.day), DAILY_SIZE);
+      this.playsLeft = DAILY_PLAYS;
+      this.par = greedyPlays(this.board);
     } else if (this.mode === 'quick') {
       this.board = Board.random(this.rng, QUICK_BOARD_SIZE, QUICK_BOARD_SIZE);
       this.playsLeft = QUICK_PLAYS;
@@ -122,6 +134,7 @@ export class GameSession {
     this.selectedColor = 'R';
     this.msSinceFinished = 0;
     this.undoSnapshot = null;
+    this.moves = [];
     this.round++;
   }
 
@@ -159,6 +172,7 @@ export class GameSession {
     if (this.state !== 'running' || !this.board.inBounds(x, y)) return false;
     const snapshot: Snapshot = {
       rows: this.board.toRows(),
+      moves: this.moves.length,
       playsLeft: this.playsLeft,
       playsUsed: this.playsUsed,
       inventory: { ...this.inventory },
@@ -171,6 +185,7 @@ export class GameSession {
           : this.board.paint(x, y, this.selectedColor);
     if (changed === 0) return false;
 
+    this.moves.push({ x, y, color: this.selectedColor });
     if (this.armed) {
       this.inventory[this.armed]--;
       this.armed = null;
@@ -186,8 +201,9 @@ export class GameSession {
   /** Takes back the last play, power-up included. One step only; the clock keeps running. */
   undo(): boolean {
     if (!this.canUndo) return false;
-    const { rows, playsLeft, playsUsed, inventory } = this.undoSnapshot!;
+    const { rows, moves, playsLeft, playsUsed, inventory } = this.undoSnapshot!;
     this.board.restore(rows);
+    this.moves.length = moves;
     this.playsLeft = playsLeft;
     this.playsUsed = playsUsed;
     this.inventory = { ...inventory };

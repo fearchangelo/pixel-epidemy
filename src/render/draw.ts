@@ -118,6 +118,15 @@ const TILE_GAP = 1.5;
 /** A flat, slightly lit tile. Groups of the same color read as regions, which is what the game is about. */
 export function drawTile(ctx: Ctx, x: number, y: number, size: number, color: Color, alpha = 1): void {
   if (alpha <= 0) return;
+  if (size < 12) {
+    // Miniature boards (other players in a race): flat squares, so regions read as shapes, not dots.
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = TILE_BASE[color];
+    ctx.fillRect(x, y, size, size);
+    ctx.restore();
+    return;
+  }
   const inset = size >= 24 ? TILE_GAP : 0.5;
   const radius = Math.max(2, size * 0.11);
   const left = x + inset;
