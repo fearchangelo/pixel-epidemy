@@ -287,3 +287,141 @@ describe('power-ups', () => {
     expect(s.armed).toBeNull();
   });
 });
+
+describe('GameSession details', () => {
+  it('names hand-made stages and the random stage', () => {
+    expect(new GameSession('puzzle').stageName).toBe(STAGES[0].name);
+    expect(new GameSession('puzzle', seededRng(1), RANDOM_STAGE_NUMBER).stageName).toBe('Random Stage');
+    expect(new GameSession('quick', seededRng(1)).stageName).toBe('Random Stage');
+  });
+
+  it('ignores the start stage in quick play', () => {
+    const session = new GameSession('quick', seededRng(1), 3);
+    expect(session.stageNumber).toBe(RANDOM_STAGE_NUMBER);
+    expect(session.isRandomStage).toBe(true);
+  });
+
+  it('rejects plays off the board without spending anything', () => {
+    const session = new GameSession('puzzle');
+    session.selectColor('G');
+    expect(session.play(-1, 0)).toBe(false);
+    expect(session.play(0, 10)).toBe(false);
+    expect(session.playsLeft).toBe(STAGES[0].plays);
+    expect(session.canUndo).toBe(false);
+  });
+
+  it('counts a solving last play as a win, not a loss', () => {
+    const session = new GameSession('puzzle');
+    expect(session.playsLeft).toBe(1);
+    winStageOne(session);
+    expect(session.playsLeft).toBe(0);
+    expect(session.state).toBe('won');
+  });
+
+  it('cannot continue while running, or before the result delay has fully passed', () => {
+    const session = new GameSession('puzzle');
+    expect(session.continue()).toBe(false);
+    winStageOne(session);
+    session.tick(RESULT_DELAY_MS);
+    expect(session.canContinue).toBe(false);
+    expect(session.continue()).toBe(false);
+    session.tick(1);
+    expect(session.canContinue).toBe(true);
+  });
+
+  it('stops the clock once the game is over', () => {
+    const session = new GameSession('quick', seededRng(7));
+    session.tick(1000);
+    session.board = Board.fromRows(['RR', 'RB']);
+    session.play(1, 1);
+    expect(session.state).toBe('won');
+    session.tick(60_000);
+    expect(session.timeLeftMs).toBe(TIME_LIMIT_MS - 1000);
+  });
+
+  it('cannot be undone once the game is over', () => {
+    const session = new GameSession('puzzle');
+    winStageOne(session);
+    expect(session.canUndo).toBe(false);
+    expect(session.undo()).toBe(false);
+    expect(session.state).toBe('won');
+  });
+
+  it('starts every restart with a fresh round, so views can reset', () => {
+    const session = new GameSession('puzzle');
+    const first = session.round;
+    session.startStage();
+    expect(session.round).toBe(first + 1);
+    winStageOne(session);
+    session.tick(RESULT_DELAY_MS + 1);
+    session.continue();
+    expect(session.round).toBe(first + 2);
+  });
+
+  it('gives a new random board on every retry of a random stage', () => {
+    const session = new GameSession('quick', seededRng(7));
+    const first = session.board.toRows();
+    session.startStage();
+    expect(session.board.toRows()).not.toEqual(first);
+    expect(session.inventory).toEqual(QUICK_KIT);
+    expect(session.playsLeft).toBe(QUICK_PLAYS);
+  });
+
+  it('affectedTiles and wouldChange follow the armed power-up', () => {
+    const session = new GameSession('quick', seededRng(7));
+    session.board = Board.fromRows(['RRB', 'BBB', 'RBG']);
+    expect(session.affectedTiles(0, 0).sort()).toEqual([[0, 0], [1, 0]]);
+    expect(session.wouldChange(0, 0)).toBe(false); // red on red
+    expect(session.wouldChange(2, 2)).toBe(true);
+
+    session.arm('swap');
+    expect(session.affectedTiles(0, 0).sort()).toEqual([[0, 0], [0, 2], [1, 0]]);
+    expect(session.wouldChange(0, 0)).toBe(false);
+
+    session.arm('bomb');
+    expect(session.affectedTiles(0, 0)).toHaveLength(6);
+    expect(session.wouldChange(0, 0)).toBe(true); // the blast reaches blue tiles
+
+    expect(session.affectedTiles(5, 5)).toEqual([]);
+    expect(session.wouldChange(5, 5)).toBe(false);
+  });
+
+  it('cannot arm anything in puzzle mode or after the game ends', () => {
+    const puzzle = new GameSession('puzzle');
+    puzzle.arm('bomb');
+    expect(puzzle.armed).toBeNull();
+
+    const quick = new GameSession('quick', seededRng(7));
+    quick.tick(TIME_LIMIT_MS);
+    quick.arm('swap');
+    expect(quick.armed).toBeNull();
+  });
+
+  it('runs out of bombs after using the whole kit', () => {
+    const session = new GameSession('quick', seededRng(7));
+    session.board = Board.fromRows(Array.from({ length: 8 }, () => 'RRRRRRRR'));
+    session.selectColor('B');
+    session.arm('bomb');
+    expect(session.play(1, 1)).toBe(true);
+    session.arm('bomb');
+    expect(session.play(6, 6)).toBe(true);
+    expect(session.inventory.bomb).toBe(0);
+    session.arm('bomb');
+    expect(session.armed).toBeNull();
+  });
+});
+
+describe('stage data details', () => {
+  it('numbers and names stages in order, with unique names', () => {
+    STAGES.forEach((stage, i) => {
+      expect(stage.number).toBe(i + 1);
+      expect(stage.name.startsWith(`Stage ${i + 1}`), stage.name).toBe(true);
+    });
+    expect(new Set(STAGES.map((s) => s.name)).size).toBe(STAGES.length);
+  });
+
+  it('has no stage that starts solved, and no two identical boards', () => {
+    for (const stage of STAGES) expect(Board.fromRows(stage.rows).isSolved(), stage.name).toBe(false);
+    expect(new Set(STAGES.map((s) => s.rows.join('/'))).size).toBe(STAGES.length);
+  });
+});

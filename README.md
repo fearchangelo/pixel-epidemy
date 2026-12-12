@@ -42,6 +42,8 @@
   runs, so a solve only counts if the play list really solves the board.
 - **Costs close to nothing when idle.** CloudFront, API Gateway WebSockets, one Lambda and one
   DynamoDB table, all pay-per-use and deployed as one CDK app.
+- **Tested end to end without a browser.** 195 Vitest tests cover the rules, the server against
+  an in-memory store, the layout, the drawing code and every screen, and prove each stage solvable.
 - **The original lives on.** The 2011 Android Java source is kept in [`java/src`](java/src), and
   the 15 original stages are reproduced exactly.
 
@@ -118,7 +120,7 @@ Needs Node.js 22 or newer. For `npm run dev` against a deployed server, put `VIT
 ```sh
 npm install
 npm run dev        # play at http://localhost:5173
-npm test           # game rules and server tests (Vitest)
+npm test           # 195 tests: rules, server, layout, drawing and screens (Vitest)
 npm run build      # typecheck + production build into dist/
 npm run deploy     # build, then deploy the CDK stack (needs AWS credentials)
 npm run smoke -- wss://…/live   # two bots race against a deployed server
@@ -136,6 +138,7 @@ npm run stages     # regenerate stage data: stagesOriginal.ts from the Java, sta
 | `src/net/` | Message protocol (shared) and the browser WebSocket client |
 | `src/main.ts` | Canvas setup, game loop, input and screen switching |
 | `server/` | Lambda handler: room and daily logic behind `Store`/`Sender` interfaces, DynamoDB store, tests with an in-memory store |
+| `src/testing/` | Test fakes: a recording canvas, storage and a navigator, so screens are tested without a browser |
 | `infra/` | AWS CDK app: S3 + CloudFront, WebSocket API, Lambda, DynamoDB |
 | `java/src/` | The original 2011 Android source (decompiled) |
 

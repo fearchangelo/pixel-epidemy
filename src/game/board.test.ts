@@ -137,3 +137,129 @@ describe('Board power-up operations', () => {
     expect(fadeProgress(board.tileAt(1, 0))).toBe(0);
   });
 });
+
+describe('Board edge cases', () => {
+  it('fromRows rejects an empty board', () => {
+    expect(() => Board.fromRows([])).toThrow();
+    expect(() => Board.fromRows([''])).toThrow();
+  });
+
+  it('round-trips rows, including non-square boards', () => {
+    const rows = ['RYGB', 'KWRY', 'GBKW'];
+    const board = Board.fromRows(rows);
+    expect(board.width).toBe(4);
+    expect(board.height).toBe(3);
+    expect(board.toRows()).toEqual(rows);
+    expect(Board.fromRows(board.toRows()).toRows()).toEqual(rows);
+  });
+
+  it('tileAt and colorAt throw off the board; inBounds says where the board ends', () => {
+    const board = Board.fromRows(['RB', 'GY']);
+    expect(board.colorAt(1, 1)).toBe('Y');
+    for (const [x, y] of [[-1, 0], [0, -1], [2, 0], [0, 2]]) {
+      expect(board.inBounds(x, y)).toBe(false);
+      expect(() => board.tileAt(x, y)).toThrow(RangeError);
+      expect(() => board.colorAt(x, y)).toThrow(RangeError);
+    }
+    expect(board.inBounds(0, 0)).toBe(true);
+    expect(board.inBounds(1, 1)).toBe(true);
+  });
+
+  it('forEachTile visits every tile once, row by row', () => {
+    const board = Board.fromRows(['RYG', 'BKW']);
+    const visited: string[] = [];
+    board.forEachTile((tile, x, y) => visited.push(`${x},${y}:${tile.color}`));
+    expect(visited).toEqual(['0,0:R', '1,0:Y', '2,0:G', '0,1:B', '1,1:K', '2,1:W']);
+  });
+
+  it('groupOf is empty off the board and a single tile when nothing matches', () => {
+    const board = Board.fromRows(['RB', 'BR']);
+    expect(board.groupOf(9, 9)).toEqual([]);
+    expect(board.groupOf(0, 0)).toEqual([[0, 0]]);
+  });
+
+  it('paint fills a winding group that only connects through corners of the board', () => {
+    const board = Board.fromRows([
+      'RRRRR',
+      'BBBBR',
+      'RRRBR',
+      'RBBBR',
+      'RRRRR',
+    ]);
+    expect(board.paint(2, 2, 'G')).toBe(17);
+    expect(board.tilesOfColor('R')).toEqual([]);
+    expect(board.tilesOfColor('B')).toHaveLength(8);
+  });
+
+  it('paint flood-fills a large uniform board without overflowing', () => {
+    const board = Board.fromRows(Array.from({ length: 60 }, () => 'R'.repeat(60)));
+    expect(board.paint(30, 30, 'B')).toBe(3600);
+    expect(board.isSolved()).toBe(true);
+  });
+
+  it('tilesOfColor finds scattered tiles and none for an absent color', () => {
+    const board = Board.fromRows(['RBR', 'BRB']);
+    expect(board.tilesOfColor('R')).toEqual([[0, 0], [2, 0], [1, 1]]);
+    expect(board.tilesOfColor('W')).toEqual([]);
+  });
+
+  it('paintTiles counts and fades only the tiles that change', () => {
+    const board = Board.fromRows(['RBG']);
+    expect(board.paintTiles([[0, 0], [1, 0], [2, 0]], 'B')).toBe(2);
+    expect(board.toRows()).toEqual(['BBB']);
+    expect(board.tileAt(0, 0).previous).toBe('R');
+    expect(fadeProgress(board.tileAt(0, 0))).toBe(0);
+    expect(fadeProgress(board.tileAt(1, 0))).toBe(1);
+    expect(board.paintTiles([], 'W')).toBe(0);
+  });
+
+  it('paintBlast repaints the blast shape and nothing else', () => {
+    const board = Board.fromRows(Array.from({ length: 7 }, () => 'RRRRRRR'));
+    expect(board.paintBlast(3, 3, 'B')).toBe(13);
+    expect(board.toRows()).toEqual([
+      'RRRRRRR',
+      'RRRBRRR',
+      'RRBBBRR',
+      'RBBBBBR',
+      'RRBBBRR',
+      'RRRBRRR',
+      'RRRRRRR',
+    ]);
+    expect(board.paintBlast(3, 3, 'B')).toBe(0);
+    expect(board.paintBlast(-1, 3, 'G')).toBe(0);
+    expect(board.blastTiles(20, 20)).toEqual([]);
+  });
+
+  it('replaceColor does nothing for the same or an absent color', () => {
+    const board = Board.fromRows(['RB', 'BR']);
+    expect(board.replaceColor('R', 'R')).toBe(0);
+    expect(board.replaceColor('W', 'G')).toBe(0);
+    expect(board.toRows()).toEqual(['RB', 'BR']);
+  });
+
+  it('restore rejects snapshots of the wrong shape or with unknown colors', () => {
+    const board = Board.fromRows(['RB', 'BR']);
+    expect(() => board.restore(['RB'])).toThrow();
+    expect(() => board.restore(['RBB', 'BRR'])).toThrow();
+    expect(() => board.restore(['RB', 'BX'])).toThrow();
+  });
+
+  it('isSolved holds for a single tile', () => {
+    expect(Board.fromRows(['K']).isSolved()).toBe(true);
+  });
+
+  it('random boards come in any size, use valid colors, and differ by seed', () => {
+    const board = Board.random(seededRng(3), 16, 16);
+    expect(board.width).toBe(16);
+    expect(board.height).toBe(16);
+    board.forEachTile((tile) => {
+      expect(COLORS).toContain(tile.color);
+      expect(tile.previous).toBe(tile.color);
+      expect(fadeProgress(tile)).toBe(1);
+    });
+    const wide = Board.random(seededRng(3), 7, 3);
+    expect(wide.toRows()).toHaveLength(3);
+    expect(wide.toRows()[0]).toHaveLength(7);
+    expect(Board.random(seededRng(1)).toRows()).not.toEqual(Board.random(seededRng(2)).toRows());
+  });
+});
