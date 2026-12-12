@@ -1,0 +1,304 @@
+<!doctype html>
+<!--
+  Source of docs/architecture.png, the AWS architecture diagram in README.md,
+  laid out by hand in the style of AWS reference architecture diagrams.
+  Mirrors infra/lib/stack.ts (PixelEpidemyStack in ca-central-1): update it
+  alongside infra/ changes, then re-render with
+  `node docs/architecture/render.mjs`. Icons: AWS Architecture Icons.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pixel Epidemy on AWS</title>
+    <style>
+      :root {
+        --ink: #232f3e;
+        --muted: #545b64;
+        --line: #232f3e;
+        --region: #00a4a6;
+        --group: #7d8998;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #fff;
+        font-family: "Amazon Ember", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        color: var(--ink);
+      }
+      #canvas {
+        position: relative;
+        width: 1800px;
+        height: 860px;
+        overflow: hidden;
+      }
+      svg {
+        position: absolute;
+        inset: 0;
+      }
+      header {
+        position: absolute;
+        left: 30px;
+        top: 22px;
+        right: 30px;
+        border-bottom: 2px solid var(--ink);
+        padding-bottom: 12px;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      header p {
+        margin: 4px 0 0;
+        font-size: 15px;
+        color: var(--muted);
+      }
+      #panel {
+        position: absolute;
+        left: 1150px;
+        top: 120px;
+        width: 620px;
+        font-size: 13.5px;
+        line-height: 1.42;
+      }
+      #panel h2 {
+        margin: 0 0 12px;
+        font-size: 17px;
+      }
+      #panel ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #panel li {
+        position: relative;
+        padding-left: 38px;
+        margin-bottom: 13px;
+      }
+      #panel li::before {
+        content: attr(data-n);
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--ink);
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+        line-height: 26px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas">
+      <svg id="diagram" width="1800" height="860" xmlns="http://www.w3.org/2000/svg"></svg>
+      <header>
+        <h1>Pixel Epidemy on AWS</h1>
+        <p>
+          A flood-fill puzzle game with live 4-player races and a global Daily Puzzle. Serverless and
+          pay-per-use: the idle cost is close to $0.
+        </p>
+      </header>
+      <section id="panel">
+        <h2>How it works</h2>
+        <ol>
+          <li data-n="1">
+            Players load the game from <b>Amazon CloudFront</b>, backed by a private <b>Amazon S3</b>
+            bucket. A <code>config.json</code> written at deploy time gives the WebSocket URL. Puzzle
+            and Quick Play run entirely in the browser.
+          </li>
+          <li data-n="2">
+            Race and Daily Puzzle open a WebSocket to an <b>Amazon API Gateway</b> WebSocket API,
+            throttled to 20 messages a second, with messages capped at 4 KB.
+          </li>
+          <li data-n="3">
+            One <b>AWS Lambda</b> function (Node.js 22, Arm) handles <code>$connect</code>,
+            <code>$disconnect</code> and every message. It bundles the browser's own rules code and
+            replays each play, so a score can't be faked.
+          </li>
+          <li data-n="4">
+            One on-demand <b>Amazon DynamoDB</b> table holds rooms, players, connections and daily
+            scores. Conditional writes make joins and plays atomic; TTL deletes old rooms, so there
+            is no cleanup job.
+          </li>
+          <li data-n="5">
+            Lambda pushes every accepted play to each player and spectator in the room through the
+            API Gateway connections API, so everyone sees the other boards update live.
+          </li>
+          <li data-n="6">
+            <b>Amazon CloudWatch Logs</b> keeps one week of logs. <b>AWS Budgets</b> alerts on
+            monthly spend. The whole stack is one AWS CDK app.
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    <script>
+      const ICON = 56;
+
+      const nodes = [
+        { icon: "users", x: 90, y: 400, label: ["Players and", "spectators"] },
+        { icon: "cloudfront", x: 300, y: 280, label: ["Amazon", "CloudFront"] },
+        { icon: "s3", x: 560, y: 280, label: ["Amazon S3", "game files"] },
+        { icon: "api-gateway", x: 560, y: 520, label: ["Amazon API Gateway", "WebSocket API"] },
+        { icon: "lambda", x: 780, y: 520, label: ["AWS Lambda", "game server"] },
+        { icon: "dynamodb", x: 990, y: 520, label: ["Amazon DynamoDB", "single table, TTL"] },
+        { icon: "cloudwatch", x: 700, y: 715, label: ["Amazon CloudWatch", "Logs"] },
+        { icon: "budgets", x: 880, y: 715, label: ["AWS Budgets"] },
+      ];
+
+      const groups = [
+        { x: 30, y: 200, w: 120, h: 400, label: "Users", style: "plain" },
+        { x: 190, y: 118, w: 920, h: 712, label: "AWS Cloud", style: "cloud" },
+        { x: 400, y: 170, w: 690, h: 642, label: "Region: ca-central-1", style: "region" },
+        { x: 600, y: 660, w: 380, h: 130, label: "Monitoring and cost", style: "dashed" },
+      ];
+
+      const externals = [];
+
+      const edges = [
+        { p: [[150, 280], [266, 280]] },
+        { p: [[334, 280], [526, 280]] },
+        { p: [[150, 520], [526, 520]], both: true },
+        { p: [[594, 505], [746, 505]] },
+        { p: [[746, 535], [594, 535]] },
+        { p: [[814, 520], [956, 520]], both: true },
+      ];
+
+      const steps = [
+        [1, 208, 258],
+        [2, 340, 498],
+        [3, 670, 482],
+        [4, 885, 498],
+        [5, 670, 560],
+        [6, 790, 640],
+      ];
+
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.getElementById("diagram");
+      const el = (name, attrs, parent = svg) => {
+        const e = document.createElementNS(NS, name);
+        for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+        parent.appendChild(e);
+        return e;
+      };
+      const text = (x, y, lines, attrs = {}) => {
+        const t = el("text", {
+          x,
+          y,
+          "text-anchor": "middle",
+          "font-size": 13,
+          fill: "#232f3e",
+          ...attrs,
+        });
+        lines.forEach((line, i) => {
+          const s = el("tspan", { x, dy: i === 0 ? 0 : 16 }, t);
+          s.textContent = line;
+        });
+        return t;
+      };
+
+      const defs = el("defs", {});
+      const marker = el(
+        "marker",
+        {
+          id: "arrow",
+          viewBox: "0 0 10 10",
+          refX: 9,
+          refY: 5,
+          markerWidth: 9,
+          markerHeight: 9,
+          orient: "auto-start-reverse",
+        },
+        defs,
+      );
+      el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#232f3e" }, marker);
+
+      for (const g of groups) {
+        const styles = {
+          plain: { stroke: "#7d8998", "stroke-width": 1, fill: "#fafafa" },
+          cloud: { stroke: "#232f3e", "stroke-width": 1.5, fill: "none" },
+          region: {
+            stroke: "#00a4a6",
+            "stroke-width": 1.5,
+            "stroke-dasharray": "6 4",
+            fill: "none",
+          },
+          dashed: { stroke: "#7d8998", "stroke-width": 1, "stroke-dasharray": "4 3", fill: "none" },
+        };
+        el("rect", { x: g.x, y: g.y, width: g.w, height: g.h, ...styles[g.style] });
+        if (g.style === "cloud") {
+          el("rect", { x: g.x, y: g.y, width: 34, height: 26, fill: "#232f3e" });
+          el("image", {
+            href: "icons/aws-cloud.png",
+            x: g.x + 4,
+            y: g.y + 4,
+            width: 26,
+            height: 18,
+          });
+          const t = el("text", { x: g.x + 42, y: g.y + 18, "font-size": 14, fill: "#232f3e" });
+          t.textContent = g.label;
+        } else {
+          const color = g.style === "region" ? "#00a4a6" : "#545b64";
+          const anchor = g.style === "plain" ? "middle" : "start";
+          const t = el("text", {
+            x: g.style === "plain" ? g.x + g.w / 2 : g.x + 10,
+            y: g.y + 20,
+            "font-size": 14,
+            fill: color,
+            "text-anchor": anchor,
+          });
+          t.textContent = g.label;
+        }
+      }
+
+      for (const e of edges) {
+        el("polyline", {
+          points: e.p.map((pt) => pt.join(",")).join(" "),
+          fill: "none",
+          stroke: "#232f3e",
+          "stroke-width": 1.5,
+          ...(e.dotted ? { "stroke-dasharray": "3 3" } : {}),
+          ...(e.head === false ? {} : { "marker-end": "url(#arrow)" }),
+          ...(e.both ? { "marker-start": "url(#arrow)" } : {}),
+        });
+      }
+
+      for (const n of nodes) {
+        el("image", {
+          href: `icons/${n.icon}.png`,
+          x: n.x - ICON / 2,
+          y: n.y - ICON / 2,
+          width: ICON,
+          height: ICON,
+        });
+        text(n.x, n.y + ICON / 2 + 17, n.label);
+      }
+
+      for (const x of externals) {
+        el("rect", {
+          x: x.x,
+          y: x.y,
+          width: x.w,
+          height: x.h,
+          rx: 4,
+          fill: "#fff",
+          stroke: "#7d8998",
+          "stroke-width": 1,
+        });
+        text(x.x + x.w / 2, x.y + 30, [x.title], { "font-weight": 700 });
+        text(x.x + x.w / 2, x.y + 50, [x.sub], { fill: "#545b64", "font-size": 12.5 });
+      }
+
+      for (const [n, x, y] of steps) {
+        el("circle", { cx: x, cy: y, r: 13, fill: "#232f3e" });
+        text(x, y + 5, [String(n)], { fill: "#fff", "font-size": 14, "font-weight": 700 });
+      }
+    </script>
+  </body>
+</html>

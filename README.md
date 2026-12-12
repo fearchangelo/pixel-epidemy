@@ -1,19 +1,49 @@
-# Pixel Epidemy
-
-A flood-fill puzzle game originally written for Android in 2011, ported to TypeScript and the browser,
-with **live multiplayer races** and a **Daily Puzzle with a global leaderboard** on a fully
-serverless AWS backend.
-
-**▶ Play it: [d2aakn1vwas6fx.cloudfront.net](https://d2aakn1vwas6fx.cloudfront.net)**. To try a
-race alone, open **Race → Create room** and paste the invite link into a second window.
+<h1 align="center">Pixel Epidemy</h1>
 
 <p align="center">
-  <img src="docs/screenshots/race-lobby.png" width="250" alt="Race lobby with a room code and two players" />
-  <img src="docs/screenshots/race.png" width="250" alt="A race in progress, with the opponent's board in miniature" />
-  <img src="docs/screenshots/race-results.png" width="250" alt="Race results" />
+  <b>A flood-fill puzzle game from 2011, rebuilt for the browser, with live multiplayer races<br/>
+  and a global Daily Puzzle on a fully serverless AWS backend.</b>
 </p>
 
-The original Java source is kept in [`java/src`](java/src).
+<p align="center">
+  <a href="https://d2aakn1vwas6fx.cloudfront.net"><b>▶ Play it live</b></a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#decisions-and-tradeoffs">Decisions</a> ·
+  <a href="#development">Run it locally</a>
+</p>
+
+<p align="center">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" />
+  <img alt="AWS CDK" src="https://img.shields.io/badge/AWS%20CDK-232F3E?logo=amazonwebservices&logoColor=white" />
+  <img alt="Lambda" src="https://img.shields.io/badge/Lambda-FF9900?logo=awslambda&logoColor=white" />
+  <img alt="DynamoDB" src="https://img.shields.io/badge/DynamoDB-4053D6?logo=amazondynamodb&logoColor=white" />
+  <img alt="WebSockets" src="https://img.shields.io/badge/WebSockets-live-010101" />
+  <img alt="Tests: Vitest" src="https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/menu.png" width="200" alt="Main menu: Puzzle, Quick Play, Daily Puzzle, Race and Tutorial" />
+  <img src="docs/screenshots/quick-play.png" width="200" alt="Quick Play: a 16 by 16 board with bomb and swap power-ups, 30 plays and a 90-second timer" />
+  <img src="docs/screenshots/daily-puzzle.png" width="200" alt="Daily Puzzle: the same 14 by 14 board for everyone today, with a global top 10" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/race-lobby.png" width="200" alt="Race lobby with a room code and two players" />
+  <img src="docs/screenshots/race.png" width="200" alt="A race in progress, with the opponent's board in miniature" />
+  <img src="docs/screenshots/race-results.png" width="200" alt="Race results" />
+</p>
+
+## Highlights
+
+- **Live races for up to 4 players.** Everyone gets the same board and watches the others' boards
+  fill in, in miniature, as they play. Anyone with the link can spectate. To try it alone, open
+  **Race → Create room** and paste the invite link into a second window.
+- **A Daily Puzzle with a global top 10.** One board per UTC day, the same for everyone.
+- **Scores can't be faked.** The server replays every play with the same rules code the browser
+  runs, so a solve only counts if the play list really solves the board.
+- **Costs close to nothing when idle.** CloudFront, API Gateway WebSockets, one Lambda and one
+  DynamoDB table, all pay-per-use and deployed as one CDK app.
+- **The original lives on.** The 2011 Android Java source is kept in [`java/src`](java/src), and
+  the 15 original stages are reproduced exactly.
 
 ## How to play
 
@@ -46,21 +76,16 @@ toggles color symbols.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  B[Browser<br/>Vite + Canvas] -- static files --> CF[CloudFront] --> S3[(S3, private)]
-  B <-- "wss:// JSON" --> APIGW[API Gateway<br/>WebSocket API]
-  APIGW -- "$connect / $disconnect / $default" --> L[Lambda<br/>Node 22, arm64]
-  L -- "imports src/game" --- R{{shared rules}}
-  L <--> D[(DynamoDB<br/>single table, TTL)]
-  L -- postToConnection --> APIGW
-```
+![AWS architecture: players load the game from Amazon CloudFront backed by a private S3 bucket, and open a WebSocket to an API Gateway WebSocket API. One Lambda function handles connections and messages, replays every play with the shared rules, stores rooms, connections and daily scores in a DynamoDB single table with TTL, and pushes accepted plays back to every player through API Gateway. CloudWatch Logs and AWS Budgets cover monitoring and cost.](docs/architecture.png)
+
+The diagram is drawn in [`docs/architecture/diagram.html`](docs/architecture/diagram.html): update it when
+`infra/` changes, then re-render it with `node docs/architecture/render.mjs`.
 
 Everything is pay-per-use, with no always-on compute, so the idle cost is close to $0. The
 whole stack is one CDK app in [`infra/`](infra). The design, the protocol and the data model are
 in [`docs/SPEC-online.md`](docs/SPEC-online.md).
 
-### Decisions and tradeoffs
+## Decisions and tradeoffs
 
 - **The server replays every play with the browser's own rules.** `src/game` has no DOM code,
   so the Lambda bundles the same `Board` and flood fill. Each race play is re-applied
