@@ -170,3 +170,8 @@ stage, from `src/game/solver.ts` (budget in parentheses where it differs):
 - **Menu button and keyboard**: the original used Android's Back button; there is now an on-screen
   Menu button. The Quit button is gone, since a web page can't close itself.
 - **Timer**: pauses while the tab is hidden.
+
+## License
+
+[MIT](LICENSE), including the original 2011 Java source. The Russo One font is loaded from Google Fonts
+under the SIL Open Font License.

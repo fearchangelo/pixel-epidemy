@@ -2,6 +2,7 @@
   "name": "pixel-epidemy",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
   "description": "TypeScript port of Pixel Epidemy, a 2011 Android flood-fill puzzle game",
   "type": "module",
   "scripts": {
